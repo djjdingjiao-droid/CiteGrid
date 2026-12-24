@@ -1,0 +1,389 @@
+// 零外部依赖 i18n：{zh,en} 字典 + 极简 useI18n() Hook（useSyncExternalStore）。
+import { useSyncExternalStore } from "react";
+import type { Lang, Warning } from "./types";
+
+export const LANG_STORAGE_KEY = "citegrid_lang";
+export const GITHUB_URL = "https://github.com/djjdingjiao-droid/CiteGrid";
+
+type Entry = { zh: string; en: string };
+
+const dict = {
+  // 顶栏
+  "app.name": { zh: "CiteGrid", en: "CiteGrid" },
+  "app.version": { zh: "v0.1", en: "v0.1" },
+  "top.demoBadge": { zh: "离线 Demo", en: "LIVE DEMO" },
+  "top.demoBadge.title": { zh: "当前为浏览器离线演示，点击查看本地运行命令", en: "Offline browser demo — click to run locally" },
+  "top.model.title": { zh: "配置本地 Ollama 或 OpenAI 兼容模型", en: "Configure local Ollama or OpenAI-compatible model" },
+  "top.schema": { zh: "字段 Schema", en: "Schema" },
+  "top.schema.title": { zh: "增删改当前模板提取字段", en: "Edit extraction schema fields" },
+  "top.export": { zh: "导出数据", en: "Export" },
+  "top.export.title": { zh: "导出结构化数据（Excel / CSV / JSON）", en: "Export structured data (Excel / CSV / JSON)" },
+  "top.local": { zh: "uvx 本地运行", en: "Run locally" },
+  "top.local.title": { zh: "查看 uvx citegrid 一键本地启动命令", en: "View one-command uvx citegrid local launch guide" },
+  "top.star": { zh: "Star", en: "Star" },
+  "top.star.title": { zh: "在 GitHub 上给 CiteGrid 点 Star", en: "Star CiteGrid on GitHub" },
+  "top.lang.title": { zh: "切换语言 / Switch language", en: "Switch language / 切换语言" },
+  "top.theme.title": { zh: "切换浅色/深色主题", en: "Toggle light/dark theme" },
+  "top.theme.aria": { zh: "切换浅色或深色主题", en: "Toggle light or dark theme" },
+  "top.template.aria": { zh: "选择业务模板", en: "Select schema template" },
+  "top.template.loading": { zh: "加载模板中…", en: "Loading templates…" },
+  "top.template.error": { zh: "模板加载失败", en: "Failed to load templates" },
+  "top.template.retry": { zh: "重试模板", en: "Retry" },
+
+  // 弹窗通用
+  "modal.close": { zh: "关闭", en: "Close" },
+  "modal.cancel": { zh: "取消", en: "Cancel" },
+
+  // Schema 编辑器弹窗
+  "schema.title": { zh: "自定义提取 Schema 字段", en: "Customize Extraction Schema" },
+  "schema.desc": {
+    zh: "增删或修改字段后，点击「应用 Schema」将实时同步到单文档校对、多文档汇总表，并用于后续提取与导出。",
+    en: "Add, remove, or edit fields, then apply to sync Document Review, Summary Grid, extraction, and export.",
+  },
+  "schema.typesHint": { zh: "支持 String / Number / Date / List", en: "Supports String / Number / Date / List" },
+  "schema.reset": { zh: "↺ 恢复默认", en: "↺ Reset default" },
+  "schema.apply": { zh: "应用 Schema", en: "Apply Schema" },
+  "schema.add": { zh: "＋ 新增字段", en: "+ Add field" },
+  "schema.remove": { zh: "删除字段", en: "Remove field" },
+  "schema.labelPlaceholder": { zh: "字段名称（如：公司名称）", en: "Field label (e.g. Company)" },
+  "schema.labelAria": { zh: "字段名称", en: "Field label" },
+  "schema.typeAria": { zh: "字段类型", en: "Field type" },
+  "schema.descPlaceholder": { zh: "提取说明（可选，如：办公地点表中的公司名）", en: "Extraction instruction (optional)" },
+  "schema.descAria": { zh: "提取说明", en: "Extraction instruction" },
+  "schema.minOne": { zh: "Schema 至少保留 1 个字段", en: "Schema must keep at least 1 field" },
+  "schema.updated": { zh: "✓ Schema 已更新（共 {n} 个字段）", en: "✓ Schema updated ({n} fields)" },
+  "schema.resetDone": { zh: "↺ 已恢复当前模板默认 Schema", en: "↺ Reset schema to template default" },
+
+  // 模型配置弹窗
+  "model.title": { zh: "模型与隐私提取配置", en: "Model & Privacy Configuration" },
+  "model.privacyTitle": { zh: "本地优先：", en: "Local-first: " },
+  "model.privacyDesc": {
+    zh: "支持本机 Ollama 或任意 OpenAI 兼容接口。API Key 仅保存在浏览器本地（localStorage），绝不写入后端磁盘。",
+    en: "Connect to local Ollama or any OpenAI-compatible API. Your API key is stored only in browser localStorage and never saved to backend disk.",
+  },
+  "model.presets": { zh: "快速预设", en: "Quick presets" },
+  "model.baseUrl": { zh: "API Base URL", en: "API Base URL" },
+  "model.name": { zh: "模型名称 (Model)", en: "Model name" },
+  "model.apiKey": { zh: "API Key（本地 Ollama 可留空）", en: "API Key (optional for local Ollama)" },
+  "model.showKey": { zh: "显示", en: "Show" },
+  "model.hideKey": { zh: "隐藏", en: "Hide" },
+  "model.localStorageBadge": { zh: "仅存浏览器本地", en: "Browser localStorage only" },
+  "model.demoBadge": { zh: "离线 Demo：不调用真实 API", en: "Demo mode: no live API calls" },
+  "model.save": { zh: "保存配置", en: "Save config" },
+  "model.saved": { zh: "⚡ 已保存模型配置：{label}", en: "⚡ Saved model: {label}" },
+
+  // 导出配置弹窗
+  "export.title": { zh: "导出结构化数据", en: "Export Structured Data" },
+  "export.xlsxDesc": { zh: "冻结表头与低置信度底色，Excel/WPS 直开", en: "Frozen header & amber highlights for Excel" },
+  "export.xlsxDemoHint": { zh: "离线 Demo 仅支持 CSV/JSON，本地运行可用 .xlsx", en: "CSV/JSON in demo · .xlsx in local mode" },
+  "export.csvDesc": { zh: "UTF-8 BOM 编码，中文打开无乱码", en: "UTF-8 BOM, Excel-friendly CJK encoding" },
+  "export.jsonDesc": { zh: "保留完整 bbox 坐标供 RAG / 程序调用", en: "Full bbox citations for RAG & pipelines" },
+  "export.includeCitations": {
+    zh: "附带出处页码与置信度（便于审计溯源）",
+    en: "Include source pages & confidence scores (audit trail)",
+  },
+  "export.verifiedOnly": {
+    zh: "仅导出已人工核对完成的文档",
+    en: "Export only human-verified documents",
+  },
+  "export.summary": {
+    zh: "将导出 {docs} 份文档 × {fields} 个字段{cite} · {format} · {lang}表头",
+    en: "Will export {docs} docs × {fields} fields{cite} · {format} · {lang} headers",
+  },
+  "export.summaryCite": { zh: "（含出处/置信度）", en: " (with citations)" },
+  "export.footLocal": { zh: "通过无状态 POST /api/export 实时生成", en: "Generated via stateless POST /api/export" },
+  "export.footDemo": { zh: "离线模式：100% 浏览器端生成文件", en: "Offline demo: generated in browser" },
+  "export.confirm": { zh: "立即导出", en: "Export now" },
+  "export.running": { zh: "正在生成…", en: "Exporting…" },
+  "export.empty": { zh: "当前没有符合条件的文档可导出", en: "No matching documents to export" },
+  "export.done": { zh: "⬇ 已导出 {count} 份文档：{filename}", en: "⬇ Exported {count} docs: {filename}" },
+  "export.demoBanner": { zh: "当前为离线 Demo 模式，支持浏览器端导出 .csv 与 .json；完整 .xlsx 导出请本地运行。", en: "Offline demo exports .csv and .json in-browser. Run locally for styled .xlsx." },
+  "export.demoRunLocal": { zh: "查看 uvx 命令 →", en: "View uvx command →" },
+
+  // 本地运行引导弹窗
+  "local.title": { zh: "本地一键运行 CiteGrid", en: "Run CiteGrid Locally" },
+  "local.desc": {
+    zh: "无需安装 Node.js、Docker 或数据库。在终端运行一行命令即可启动完整版工作台，上传任意私有 PDF，数据 100% 不出本机：",
+    en: "No Node.js, Docker, or database required. Launch the full workbench in one command with 100% local PDF parsing:",
+  },
+  "local.copyBtn": { zh: "复制命令", en: "Copy" },
+  "local.copiedBtn": { zh: "✓ 已复制", en: "✓ Copied" },
+  "local.copied": { zh: "📋 已复制：{cmd}", en: "📋 Copied: {cmd}" },
+  "local.bullet1": {
+    zh: "兼容 Ollama（默认 localhost:11434）、DeepSeek、OpenAI、Gemini 等任意 OpenAI 格式接口。",
+    en: "Works with Ollama (default localhost:11434), DeepSeek, OpenAI, Gemini, and any OpenAI-compatible API.",
+  },
+  "local.bullet2": {
+    zh: "确定性溯源：PyMuPDF 切分 B1..Bn 文本块 → 模型仅输出字段值与 block_id → 后端反查真实归一化坐标。",
+    en: "Deterministic citations: PyMuPDF splits B1..Bn blocks → LLM returns source_block_ids → backend maps exact bboxes.",
+  },
+  "local.bullet3": {
+    zh: "MIT 开源免费，前端产物内置于 Python Wheel，支持 .xlsx / .csv / .json 导出。",
+    en: "MIT open source. Frontend bundled in the Python wheel with .xlsx / .csv / .json export.",
+  },
+  "local.gotIt": { zh: "知道了", en: "Got it" },
+
+  // 离线 Demo 引导条
+  "demo.sideBanner": { zh: "离线示例模式：预置中英双语真实解析 PDF", en: "Offline Demo: pre-parsed bilingual PDFs" },
+  "demo.sideAction": { zh: "本地运行上传私有 PDF →", en: "Run locally for your own PDFs →" },
+  "demo.toastUpload": { zh: "当前为离线 Demo 模式，请在本地运行 uvx citegrid 上传私有 PDF", en: "Demo mode uses sample PDFs. Run uvx citegrid locally to upload your own." },
+  "demo.toastExtract": { zh: "当前为离线 Demo 模式（已预置真实解析坐标），本地运行 uvx citegrid 可接入真实 LLM 提取", en: "Demo mode shows pre-extracted citations. Run uvx citegrid locally for live LLM extraction." },
+
+  // 侧栏
+  "side.title": { zh: "文档队列", en: "Documents" },
+  "side.count": { zh: "{n} 份", en: "{n}" },
+  "side.collapse": { zh: "收起文档队列", en: "Collapse document queue" },
+  "side.expand": { zh: "展开文档队列", en: "Expand document queue" },
+  "side.aria": { zh: "文档队列", en: "Document queue" },
+  "side.import": { zh: "＋ 导入 PDF（或直接拖入窗口）", en: "+ Import PDFs (or drop anywhere)" },
+  "side.empty": { zh: "还没有文档，导入 PDF 开始吧", en: "No documents yet. Import PDFs to begin." },
+  "side.privacy": { zh: "🔒 本地优先 · 文档不出本机", en: "🔒 Local-first · files stay on your machine" },
+  "side.delete": { zh: "删除文档", en: "Remove document" },
+  "side.retry": { zh: "重试", en: "Retry" },
+  "side.dismiss": { zh: "移除", en: "Dismiss" },
+  "side.pages": { zh: "{n} 页", en: "{n} pg" },
+  "side.uploading": { zh: "上传解析中 {done} / {total}", en: "Parsing {done} / {total}" },
+  "side.extractAll": { zh: "✨ 批量提取全部文档", en: "✨ Extract all documents" },
+  "side.extractProgress": { zh: "已完成 {done} / {total}", en: "Extracted {done} / {total}" },
+  "side.extractCancel": { zh: "取消", en: "Cancel" },
+  "side.reviewProgress": { zh: "人工核对进度", en: "Review progress" },
+  "side.verified": { zh: "✓ 已核对", en: "✓ Verified" },
+  "side.needsReviewShort": { zh: "⚠ {n} 待复核", en: "⚠ {n} review" },
+  "drop.hint": { zh: "松开鼠标，导入 PDF", en: "Drop to import PDFs" },
+
+  // 文档状态
+  "status.parsing": { zh: "解析中", en: "Parsing" },
+  "status.parsed": { zh: "已解析", en: "Parsed" },
+  "status.extracting": { zh: "提取中", en: "Extracting" },
+  "status.extracted": { zh: "已提取", en: "Extracted" },
+  "status.error": { zh: "失败", en: "Failed" },
+
+  // PDF 区
+  "pdf.aria": { zh: "PDF 视觉溯源视图", en: "PDF citation viewer" },
+  "pdf.empty": { zh: "选择或导入一份 PDF 查看原文", en: "Select or import a PDF to view it" },
+  "pdf.loading": { zh: "正在加载 PDF…", en: "Loading PDF…" },
+  "pdf.loadFailed": { zh: "PDF 渲染失败", en: "Failed to render PDF" },
+  "pdf.parsingWait": { zh: "文档仍在解析中…", en: "Document is still being parsed…" },
+  "pdf.prev": { zh: "上一页", en: "Previous page" },
+  "pdf.next": { zh: "下一页", en: "Next page" },
+  "pdf.focusOnly": { zh: "仅当前框", en: "Active box only" },
+  "pdf.focusOnly.title": { zh: "隐藏未选中字段的虚线框，减少视觉干扰", en: "Hide boxes of non-selected fields" },
+  "pdf.blockMode": { zh: "Block 透视", en: "Block X-ray" },
+  "pdf.blockMode.title": {
+    zh: "透视底层 PyMuPDF 切分的确定性 Block-ID (B1..Bn)",
+    en: "Reveal the deterministic PyMuPDF Block-IDs (B1..Bn)",
+  },
+  "pdf.zoomOut": { zh: "缩小", en: "Zoom out" },
+  "pdf.zoomIn": { zh: "放大", en: "Zoom in" },
+  "pdf.fitWidth": { zh: "适应宽度", en: "Fit width" },
+  "pdf.fitWidth.title": { zh: "适应当前视口宽度", en: "Fit to viewport width" },
+  "engine.aria": { zh: "解析引擎", en: "Parsing engine" },
+  "engine.pymupdf": { zh: "PyMuPDF · 极速", en: "PyMuPDF · Fast" },
+  "engine.docling": { zh: "Docling · v0.2 Coming Soon", en: "Docling · v0.2 Coming Soon" },
+  "engine.docling.title": {
+    zh: "Docling（扫描件 / 复杂表格）将在 v0.2 提供，敬请期待",
+    en: "Docling (scans / complex tables) is coming in v0.2",
+  },
+
+  // 右侧校对台与汇总表
+  "data.aria": { zh: "结构化数据校对区", en: "Structured data review" },
+  "data.view.aria": { zh: "数据视图切换", en: "Data view switch" },
+  "data.view.form": { zh: "单文档校对", en: "Document Review" },
+  "data.view.grid": { zh: "多文档汇总表", en: "Summary Grid" },
+  "data.reextract": { zh: "✨ 重提", en: "✨ Re-extract" },
+  "data.reextract.title": { zh: "对当前文档重新调用 AI 提取", en: "Re-run AI extraction on this document" },
+  "data.startExtract": { zh: "✨ 提取当前文档", en: "✨ Extract document" },
+  "data.status.verified": { zh: "✓ 已核对", en: "✓ Verified" },
+  "data.status.needsReview": { zh: "⚠ {n} 项待复核", en: "⚠ {n} to review" },
+  "data.status.ready": { zh: "待核对确认", en: "Ready to review" },
+  "data.status.notExtracted": { zh: "尚未提取", en: "Not extracted" },
+  "data.status.extracting": { zh: "提取中…", en: "Extracting…" },
+  "data.status.parsing": { zh: "解析中…", en: "Parsing…" },
+  "data.status.error": { zh: "失败", en: "Failed" },
+  "data.filterReview": { zh: "⚠ 仅看待复核 ({n})", en: "⚠ Review only ({n})" },
+  "data.nextReview": { zh: "定位下一待复核", en: "Next to review" },
+  "data.shortcutHint": { zh: "↑↓ 切字段 · 点左侧框同步定位", en: "↑↓ step fields · click PDF box to locate" },
+  "data.banner.warn": {
+    zh: "当前文档存在低置信度预警项。点击黄标卡片自动居中高亮原图（支持跨页），修改数值或点「确认无误」即可消警。",
+    en: "Low-confidence fields detected. Click amber cards to center-highlight on the PDF, edit the value, or confirm to clear.",
+  },
+  "data.banner.tip": {
+    zh: "点击任意卡片或左侧 PDF 高亮框体验双向联动；开启「Block 透视」可查看底层 B1..Bn 锚点。",
+    en: "Click any card or PDF highlight box for bidirectional sync; toggle Block X-ray to inspect B1..Bn anchors.",
+  },
+  "data.empty.noDoc": { zh: "选择或导入一份 PDF 开始校对", en: "Select or import a PDF to start reviewing" },
+  "data.empty.parsing": { zh: "文档解析中，请稍候…", en: "Parsing document, please wait…" },
+  "data.empty.extracting": { zh: "正在调用模型提取结构化字段…", en: "Extracting structured fields…" },
+  "data.empty.parsed": {
+    zh: "文档已解析（{pages} 页 · {blocks} 块）。点击下方按钮发起 AI 提取。",
+    en: "Parsed ({pages} pages · {blocks} blocks). Click below to run AI extraction.",
+  },
+  "data.empty.noReview": {
+    zh: "当前文档没有待复核项，可点击右下角「通过并下一份」继续审校。",
+    en: "No fields need review here. Click Approve & Next below to continue.",
+  },
+  "data.empty.noSchema": { zh: "正在加载 Schema 模板…", en: "Loading schema template…" },
+  "data.empty.errorTitle": { zh: "处理失败", en: "Processing failed" },
+  "data.cite.none": { zh: "无原文出处", en: "No citation" },
+  "data.cite.multi": { zh: "多块", en: "multi" },
+  "data.cite.title": { zh: "归一化坐标：{coords}（点击定位）", en: "Normalized bbox: {coords} (click to locate)" },
+  "data.cite.footerNone": { zh: "当前字段：无原文引用坐标", en: "Current field: no citation bbox" },
+  "data.cite.footer": { zh: "溯源：{pages} · {blocks} · {coords}", en: "Source: {pages} · {blocks} · {coords}" },
+  "data.field.notFound": { zh: "未找到", en: "Not found" },
+  "data.field.placeholderEmpty": { zh: "文档中未找到该字段，可手动补录…", en: "Not found in PDF. Enter manually…" },
+  "data.field.placeholder": { zh: "请输入字段值", en: "Enter field value" },
+  "data.field.placeholderList": { zh: "多项用分号 ; 分隔", en: "Separate items with semicolons ;" },
+  "data.field.edited": { zh: "已人工修正", en: "Edited" },
+  "data.field.needsReviewPct": { zh: "{pct}% 需复核", en: "{pct}% review" },
+  "data.field.confirm": { zh: "✓ 确认无误", en: "✓ Confirm" },
+  "data.field.aiOrig": { zh: "AI 原值：{val}", en: "AI original: {val}" },
+  "data.field.emptyVal": { zh: "(空)", en: "(empty)" },
+  "data.field.restore": { zh: "↺ 还原 AI 值", en: "↺ Restore AI" },
+  "data.verify.mark": { zh: "标记已核对", en: "Mark verified" },
+  "data.verify.unmark": { zh: "↺ 取消核对", en: "↺ Unverify" },
+  "data.verify.next": { zh: "✓ 通过并下一份", en: "✓ Approve & Next" },
+  "data.verify.nextTitle": { zh: "快捷键 Cmd/Ctrl + Enter", en: "Shortcut: Cmd/Ctrl + Enter" },
+
+  // 多文档汇总表
+  "grid.hint": { zh: "单击单元格定位原图 · 双击单元格就地编辑", en: "Click to locate · double-click to edit inline" },
+  "grid.expand": { zh: "⤢ 收起队列看宽表", en: "⤢ Expand grid" },
+  "grid.aria": { zh: "多文档结构化汇总表", en: "Multi-document summary grid" },
+  "grid.caption": { zh: "{name}多文档提取汇总表", en: "{name} summary table" },
+  "grid.colDoc": { zh: "文档（冻结列）", en: "Document" },
+  "grid.colStatus": { zh: "状态", en: "Status" },
+  "grid.cellNotFound": { zh: "— 未找到", en: "— Not found" },
+  "grid.cellTitle": { zh: "{val}（双击编辑）", en: "{val} (double-click to edit)" },
+  "grid.statusPending": { zh: "待", en: "…" },
+  "grid.empty": { zh: "暂无文档，导入 PDF 后可在此横向对比。", en: "No documents yet. Import PDFs to compare them here." },
+
+  // 分割线 & 提示
+  "resizer.aria": { zh: "拖拽调整左右栏宽度", en: "Drag to resize panes" },
+  "resizer.title": { zh: "拖拽调整宽度（双击重置）", en: "Drag to resize (double-click to reset)" },
+  "pdf.boxClickTitle": { zh: "点击定位右侧字段：{label} {coords}", en: "Click to locate field: {label} {coords}" },
+
+  // Toast 反馈
+  "toast.confirmed": { zh: "✓ 已人工确认该字段提取无误", en: "✓ Field confirmed" },
+  "toast.restored": { zh: "↺ 已恢复 AI 原始提取值", en: "↺ Restored AI original value" },
+  "toast.verified": { zh: "✓ 已标记「{name}」核对完成", en: "✓ Marked “{name}” verified" },
+  "toast.unverified": { zh: "已取消已核对标记", en: "Removed verified mark" },
+  "toast.nextDoc": { zh: "✓ 已通过，切换至下一份：{name}", en: "✓ Approved, moved to: {name}" },
+  "toast.allVerified": { zh: "🎉 全部文档已核对完成，可准备导出！", en: "🎉 All documents verified!" },
+  "toast.allCleared": { zh: "🎉 当前所有低置信度告警均已处理完成！", en: "🎉 All low-confidence warnings resolved!" },
+  "toast.jumpWarnDoc": { zh: "已跳转到含待复核项的文档：{name}", en: "Jumped to document with warnings: {name}" },
+  "toast.splitReset": { zh: "已重置左右分栏比例", en: "Reset split pane ratio" },
+  "toast.extractDone": { zh: "批量提取完成：成功 {ok}，失败 {fail}", en: "Batch extract done: {ok} succeeded, {fail} failed" },
+  "toast.extractCancelled": { zh: "已取消未完成的提取任务（已完成结果已保留）", en: "Cancelled pending extractions (completed results kept)" },
+  "toast.singleExtractDone": { zh: "✓ 提取完成，坐标已对齐", en: "✓ Extraction complete" },
+  "toast.noParsedDocs": { zh: "没有可提取的已解析文档", en: "No parsed documents to extract" },
+  "toast.templateError": { zh: "模板加载失败，请确认后端服务已启动", en: "Failed to load templates. Is the backend running?" },
+
+  // 错误码（后端 error.code + 前端本地错误）
+  "err.INVALID_REQUEST": { zh: "请求参数不合法", en: "Invalid request" },
+  "err.DOC_NOT_FOUND": { zh: "文档不存在或已被删除", en: "Document not found or already removed" },
+  "err.FILE_TOO_LARGE": { zh: "文件超过大小上限（默认 50 MB）", en: "File exceeds the size limit (50 MB by default)" },
+  "err.UNSUPPORTED_FILE": { zh: "仅支持 PDF 文件", en: "Only PDF files are supported" },
+  "err.PDF_PARSE_FAILED": { zh: "PDF 已损坏或被加密，无法解析", en: "PDF is corrupted or encrypted and cannot be parsed" },
+  "err.LLM_UPSTREAM_ERROR": { zh: "模型接口返回错误，请检查 Key 与地址", en: "The model API returned an error. Check your key and endpoint" },
+  "err.LLM_TIMEOUT": { zh: "模型调用超时，请重试", en: "Model request timed out. Please retry" },
+  "err.NETWORK_ERROR": { zh: "无法连接后端，请确认服务已启动", en: "Cannot reach the backend. Is the server running?" },
+  "err.ABORTED": { zh: "已取消", en: "Cancelled" },
+  "err.UNKNOWN": { zh: "未知错误", en: "Unknown error" },
+
+  // 警告码
+  "warn.NO_TEXT_LAYER": {
+    zh: "第 {pages} 页无文字层（可能是扫描件），v0.2 将支持 OCR",
+    en: "Page {pages} has no text layer (possibly scanned). OCR arrives in v0.2",
+  },
+  "warn.DOC_TRUNCATED": {
+    zh: "文档过长，已截断后送入模型，部分内容可能未被提取",
+    en: "Document was truncated before being sent to the model; some content may be missed",
+  },
+} satisfies Record<string, Entry>;
+
+export type I18nKey = keyof typeof dict;
+
+// ---- 语言状态（模块级单例 + 订阅） ----
+function detectLang(): Lang {
+  try {
+    const saved = localStorage.getItem(LANG_STORAGE_KEY);
+    if (saved === "zh" || saved === "en") return saved;
+  } catch {
+    /* localStorage 不可用时回退到浏览器语言 */
+  }
+  const nav = typeof navigator !== "undefined" ? navigator.language : "en";
+  return nav.toLowerCase().startsWith("zh") ? "zh" : "en";
+}
+
+let currentLang: Lang = detectLang();
+const listeners = new Set<() => void>();
+
+function applyDocumentLang(lang: Lang) {
+  if (typeof document !== "undefined") document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+}
+applyDocumentLang(currentLang);
+
+export function getLang(): Lang {
+  return currentLang;
+}
+
+export function setLang(lang: Lang) {
+  if (lang === currentLang) return;
+  currentLang = lang;
+  try {
+    localStorage.setItem(LANG_STORAGE_KEY, lang);
+  } catch {
+    /* 忽略 */
+  }
+  applyDocumentLang(lang);
+  listeners.forEach((l) => l());
+}
+
+function subscribe(cb: () => void) {
+  listeners.add(cb);
+  return () => listeners.delete(cb);
+}
+
+type Params = Record<string, string | number>;
+
+function format(template: string, params?: Params): string {
+  if (!params) return template;
+  return template.replace(/\{(\w+)\}/g, (_, k: string) => (k in params ? String(params[k]) : `{${k}}`));
+}
+
+export function translate(lang: Lang, key: I18nKey, params?: Params): string {
+  return format(dict[key][lang], params);
+}
+
+function lookup(prefix: "err" | "warn", code: string): Entry | undefined {
+  return (dict as Record<string, Entry>)[`${prefix}.${code}`];
+}
+
+/** 标准化 error.code 本地化；未知错误码回退显示后端 message（或原始字符串）。 */
+export function localizeError(lang: Lang, codeOrMessage: string | undefined, fallbackMessage?: string): string {
+  if (!codeOrMessage) return dict["err.UNKNOWN"][lang];
+  const entry = lookup("err", codeOrMessage);
+  if (entry) return entry[lang];
+  return fallbackMessage || codeOrMessage;
+}
+
+export function hasErrorText(code: string): boolean {
+  return lookup("err", code) !== undefined;
+}
+
+/** 标准化 warnings[].code 本地化；未知 code 回退 message。 */
+export function localizeWarning(lang: Lang, w: Warning): string {
+  const entry = lookup("warn", w.code);
+  if (!entry) return w.message;
+  return format(entry[lang], { pages: (w.pages ?? []).join(", ") });
+}
+
+export function useI18n() {
+  const lang = useSyncExternalStore(subscribe, getLang, getLang);
+  return {
+    lang,
+    setLang,
+    t: (key: I18nKey, params?: Params) => translate(lang, key, params),
+    err: (codeOrMessage: string | undefined, fallback?: string) => localizeError(lang, codeOrMessage, fallback),
+    warn: (w: Warning) => localizeWarning(lang, w),
+  };
+}

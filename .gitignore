@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Frontend & Bundled Static Assets
+node_modules/
+frontend/dist/
+backend/citegrid/static/*
+!backend/citegrid/static/.gitkeep
+
+# OS & IDE
+.DS_Store
+.idea/
+.vscode/
+.env
+
+# Local smoke test output
+smoke_invoices.xlsx

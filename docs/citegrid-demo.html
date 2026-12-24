@@ -1,388 +1,705 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CiteGrid — PDF 结构化提取与左图右表溯源校对台（交互演示原型）</title>
+  <title>CiteGrid v2 — PDF 结构化提取与左图右表溯源校对台（交互原型）</title>
   <style>
     :root {
       color-scheme: dark;
-      --bg-app: #090d16;
-      --bg-panel: #0f1624;
-      --bg-card: #151e30;
-      --bg-card-hover: #1b263d;
+      --bg-app: #080c15;
+      --bg-panel: #0e1523;
+      --bg-card: #141d2f;
+      --bg-card-hover: #1a253b;
       --bg-elevated: #1e293b;
+      --bg-viewport: #0a0f1a;
       --border: rgba(148, 163, 184, 0.14);
       --border-strong: rgba(148, 163, 184, 0.28);
       --text-primary: #f1f5f9;
       --text-secondary: #94a3b8;
       --text-muted: #64748b;
       --accent: #38bdf8;
+      --accent-strong: #0284c7;
       --accent-soft: rgba(56, 189, 248, 0.14);
-      --accent-glow: rgba(56, 189, 248, 0.45);
+      --violet: #a78bfa;
+      --violet-soft: rgba(167, 139, 250, 0.16);
       --ok: #34d399;
       --ok-soft: rgba(52, 211, 153, 0.14);
       --warn: #fbbf24;
-      --warn-soft: rgba(251, 191, 36, 0.16);
+      --warn-soft: rgba(251, 191, 36, 0.15);
       --danger: #fb7185;
-      --radius: 10px;
+      --danger-soft: rgba(251, 113, 133, 0.14);
+      --shadow-paper: 0 18px 48px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.08);
+      --dot-grid: rgba(148, 163, 184, 0.08);
       --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
       --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sidebar-width: 244px;
+      --right-pane-ratio: 48%;
+    }
+
+    :root[data-theme="light"] {
+      color-scheme: light;
+      --bg-app: #f1f5f9;
+      --bg-panel: #ffffff;
+      --bg-card: #f8fafc;
+      --bg-card-hover: #f1f5f9;
+      --bg-elevated: #e2e8f0;
+      --bg-viewport: #e2e8f0;
+      --border: rgba(15, 23, 42, 0.1);
+      --border-strong: rgba(15, 23, 42, 0.2);
+      --text-primary: #0f172a;
+      --text-secondary: #475569;
+      --text-muted: #64748b;
+      --accent: #0284c7;
+      --accent-strong: #0369a1;
+      --accent-soft: rgba(2, 132, 199, 0.1);
+      --violet: #7c3aed;
+      --violet-soft: rgba(124, 58, 237, 0.12);
+      --ok: #059669;
+      --ok-soft: rgba(5, 150, 105, 0.12);
+      --warn: #d97706;
+      --warn-soft: rgba(217, 119, 6, 0.12);
+      --danger: #e11d48;
+      --danger-soft: rgba(225, 29, 72, 0.1);
+      --shadow-paper: 0 12px 32px rgba(15, 23, 42, 0.14), 0 0 0 1px rgba(15, 23, 42, 0.08);
+      --dot-grid: rgba(15, 23, 42, 0.07);
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    html, body { height: 100%; overflow: hidden; background: var(--bg-app); color: var(--text-primary); font-family: var(--font-sans); font-size: 13px; -webkit-font-smoothing: antialiased; }
+    html, body {
+      height: 100%; overflow: hidden;
+      background: var(--bg-app); color: var(--text-primary);
+      font-family: var(--font-sans); font-size: 13px;
+      -webkit-font-smoothing: antialiased;
+    }
 
-    /* Layout Shell */
-    .app-shell { display: grid; grid-template-rows: 54px 1fr; height: 100vh; }
+    button, input, select { font-family: inherit; }
+    button:focus-visible, input:focus-visible, select:focus-visible, [tabindex="0"]:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: -2px;
+    }
 
-    /* Top Header */
+    /* Single-line filename keeping extension visible (Modern Web Guidance) */
+    .filename {
+      display: flex; align-items: baseline; min-inline-size: 0; white-space: nowrap;
+    }
+    .filename > span {
+      overflow: hidden; text-overflow: ellipsis; min-inline-size: 0;
+    }
+
+    /* App Shell */
+    .app-shell { display: grid; grid-template-rows: 52px 1fr; height: 100vh; }
+
+    /* Topbar (Streamlined Global Controls Only) */
     .topbar {
       display: flex; align-items: center; justify-content: space-between;
-      padding: 0 16px; background: rgba(15, 22, 36, 0.92);
-      border-bottom: 1px solid var(--border); backdrop-filter: blur(10px);
-      gap: 12px; z-index: 20;
+      padding: 0 14px; background: var(--bg-panel);
+      border-bottom: 1px solid var(--border); gap: 12px; z-index: 30;
     }
-    .brand { display: flex; align-items: center; gap: 10px; }
+    .topbar-left { display: flex; align-items: center; gap: 10px; min-inline-size: 0; }
+    .brand { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
     .brand-logo {
-      width: 28px; height: 28px; border-radius: 8px;
-      background: linear-gradient(135deg, #38bdf8, #818cf8);
-      display: grid; place-items: center; font-weight: 800; color: #090d16; font-size: 14px;
-      box-shadow: 0 0 16px rgba(56, 189, 248, 0.35);
+      width: 26px; height: 26px; border-radius: 7px;
+      background: linear-gradient(135deg, #38bdf8, #6366f1);
+      display: grid; place-items: center; font-weight: 800; color: #fff; font-size: 12.5px;
+      box-shadow: 0 2px 10px rgba(56, 189, 248, 0.35);
     }
     .brand-title { font-weight: 700; font-size: 15px; letter-spacing: -0.02em; }
-    .badge-demo {
-      font-size: 11px; padding: 2px 7px; border-radius: 999px;
-      background: var(--accent-soft); color: var(--accent); border: 1px solid rgba(56,189,248,0.28);
-      font-weight: 600;
+    .badge-ver {
+      font-size: 10.5px; padding: 2px 7px; border-radius: 999px;
+      background: var(--accent-soft); color: var(--accent);
+      border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+      font-weight: 600; white-space: nowrap;
     }
 
-    .topbar-center { display: flex; align-items: center; gap: 10px; }
-    .segmented {
-      display: inline-flex; background: var(--bg-app); padding: 3px; border-radius: 8px;
-      border: 1px solid var(--border);
-    }
-    .segmented button {
-      border: none; background: transparent; color: var(--text-secondary);
-      padding: 5px 11px; border-radius: 6px; cursor: pointer; font-size: 12px; font-weight: 500;
-      transition: all 0.16s ease;
-    }
-    .segmented button.active {
-      background: var(--bg-elevated); color: var(--text-primary);
-      box-shadow: 0 1px 3px rgba(0,0,0,0.35);
-    }
+    .divider-v { width: 1px; height: 20px; background: var(--border-strong); flex-shrink: 0; }
 
-    .topbar-actions { display: flex; align-items: center; gap: 8px; }
+    .select-control {
+      appearance: none;
+      background: var(--bg-card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") no-repeat right 9px center;
+      color: var(--text-primary); border: 1px solid var(--border-strong);
+      border-radius: 7px; padding: 5px 28px 5px 10px; font-size: 12.5px; font-weight: 600;
+      cursor: pointer; transition: border-color 0.15s, background-color 0.15s;
+    }
+    .select-control:hover { border-color: var(--accent); background-color: var(--bg-card-hover); }
+    .select-compact { padding: 3px 24px 3px 8px; font-size: 11.5px; font-weight: 500; }
+
+    .topbar-actions { display: flex; align-items: center; gap: 7px; flex-shrink: 0; }
+
+    /* Buttons & Pills */
     .btn {
-      display: inline-flex; align-items: center; gap: 6px;
-      padding: 6px 12px; border-radius: 7px; border: 1px solid var(--border-strong);
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 6px 11px; border-radius: 7px; border: 1px solid var(--border-strong);
       background: var(--bg-card); color: var(--text-primary);
-      font-size: 12px; font-weight: 500; cursor: pointer; transition: all 0.15s ease;
+      font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap;
+      transition: background 0.14s, border-color 0.14s, transform 0.1s;
     }
-    .btn:hover { background: var(--bg-card-hover); border-color: rgba(148,163,184,0.45); }
+    .btn:hover { background: var(--bg-card-hover); border-color: color-mix(in srgb, var(--text-secondary) 45%, transparent); }
+    .btn:active { transform: translateY(0.5px); }
+    .btn-sm { padding: 4px 8px; font-size: 11.5px; border-radius: 6px; }
     .btn-primary {
       background: linear-gradient(135deg, #0284c7, #2563eb);
-      border-color: rgba(56, 189, 248, 0.5); color: #fff;
+      border-color: rgba(56, 189, 248, 0.45); color: #fff; font-weight: 600;
     }
-    .btn-primary:hover { filter: brightness(1.1); }
+    .btn-primary:hover { filter: brightness(1.08); background: linear-gradient(135deg, #0284c7, #2563eb); }
     .btn-ok {
-      background: var(--ok-soft); border-color: rgba(52, 211, 153, 0.35); color: var(--ok);
+      background: var(--ok-soft); border-color: color-mix(in srgb, var(--ok) 40%, transparent);
+      color: var(--ok); font-weight: 600;
     }
-    .btn-ok:hover { background: rgba(52, 211, 153, 0.22); }
+    .btn-ok:hover { background: color-mix(in srgb, var(--ok) 22%, transparent); }
+    .btn-ghost { background: transparent; border-color: transparent; color: var(--text-secondary); }
+    .btn-ghost:hover { background: var(--bg-card); color: var(--text-primary); border-color: var(--border); }
+    .btn-toggle.active {
+      background: var(--accent-soft); color: var(--accent);
+      border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+    }
+    .btn-toggle-violet.active {
+      background: var(--violet-soft); color: var(--violet);
+      border-color: color-mix(in srgb, var(--violet) 45%, transparent);
+    }
 
-    /* Main 3-column workspace */
-    .workspace {
-      display: grid; grid-template-columns: 230px minmax(380px, 1.05fr) minmax(380px, 1fr);
-      height: 100%; overflow: hidden;
+    .icon-btn {
+      width: 27px; height: 27px; border-radius: 6px; border: 1px solid var(--border);
+      background: var(--bg-card); color: var(--text-primary); cursor: pointer;
+      display: grid; place-items: center; font-size: 12.5px; flex-shrink: 0;
+      transition: background 0.14s, border-color 0.14s;
     }
+    .icon-btn:hover { background: var(--bg-card-hover); border-color: var(--border-strong); }
+    .icon-btn:disabled { opacity: 0.35; cursor: not-allowed; }
 
-    /* Left Sidebar: Document Queue */
-    .sidebar {
-      background: var(--bg-panel); border-right: 1px solid var(--border);
-      display: flex; flex-direction: column; overflow: hidden;
-    }
-    .pane-header {
-      padding: 12px 14px; border-bottom: 1px solid var(--border);
-      display: flex; align-items: center; justify-content: space-between;
-      min-height: 44px;
-    }
-    .pane-title { font-size: 12px; font-weight: 600; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.04em; }
-
-    .doc-list { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
-    .doc-item {
-      padding: 10px 11px; border-radius: 9px; border: 1px solid var(--border);
-      background: var(--bg-card); cursor: pointer; transition: all 0.15s ease;
-      display: flex; flex-direction: column; gap: 6px;
-    }
-    .doc-item:hover { background: var(--bg-card-hover); }
-    .doc-item.active {
-      border-color: var(--accent); background: rgba(56, 189, 248, 0.08);
-      box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.25);
-    }
-    .doc-name { font-weight: 600; font-size: 12.5px; color: var(--text-primary); word-break: break-all; }
-    .doc-meta { display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: var(--text-muted); }
     .pill {
       padding: 2px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 600;
-      display: inline-flex; align-items: center; gap: 4px;
+      display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;
     }
     .pill-ok { background: var(--ok-soft); color: var(--ok); }
     .pill-warn { background: var(--warn-soft); color: var(--warn); }
     .pill-info { background: var(--accent-soft); color: var(--accent); }
+    .pill-muted { background: var(--bg-elevated); color: var(--text-secondary); }
+    .pill-violet { background: var(--violet-soft); color: var(--violet); }
+
+    .segmented {
+      display: inline-flex; background: var(--bg-app); padding: 2px; border-radius: 7px;
+      border: 1px solid var(--border);
+    }
+    .segmented button {
+      border: none; background: transparent; color: var(--text-secondary);
+      padding: 4px 10px; border-radius: 5px; cursor: pointer; font-size: 11.5px; font-weight: 600;
+      transition: background 0.14s, color 0.14s; white-space: nowrap;
+    }
+    .segmented button.active {
+      background: var(--bg-panel); color: var(--text-primary);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+    }
+
+    /* Main Workspace: Sidebar + Flex Split Panes */
+    .workspace {
+      display: flex; height: 100%; overflow: hidden; position: relative;
+    }
+
+    /* Left Sidebar: Document Queue */
+    .sidebar {
+      width: var(--sidebar-width); min-width: var(--sidebar-width);
+      background: var(--bg-panel); border-right: 1px solid var(--border);
+      display: flex; flex-direction: column; overflow: hidden;
+      transition: width 0.2s ease, min-width 0.2s ease, opacity 0.18s ease;
+    }
+    .sidebar.collapsed {
+      width: 0; min-width: 0; border-right: none; opacity: 0; pointer-events: none;
+    }
+
+    .pane-header {
+      padding: 8px 12px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+      min-height: 44px; gap: 8px; flex-shrink: 0; background: var(--bg-panel);
+    }
+    .pane-title {
+      font-size: 11.5px; font-weight: 700; color: var(--text-secondary);
+      text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap;
+    }
+
+    .upload-strip {
+      padding: 10px 10px 6px; display: flex; flex-direction: column; gap: 6px;
+      border-bottom: 1px solid var(--border);
+    }
+    .drop-btn {
+      width: 100%; padding: 8px 10px; border-radius: 8px;
+      border: 1.5px dashed color-mix(in srgb, var(--accent) 45%, var(--border-strong));
+      background: color-mix(in srgb, var(--accent-soft) 50%, transparent);
+      color: var(--accent); font-size: 12px; font-weight: 600;
+      cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px;
+      transition: all 0.15s ease;
+    }
+    .drop-btn:hover { background: var(--accent-soft); border-color: var(--accent); }
+
+    .doc-list {
+      flex: 1; overflow-y: auto; padding: 8px 10px; display: flex; flex-direction: column; gap: 7px;
+    }
+    .doc-item {
+      padding: 9px 10px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--bg-card); cursor: pointer; transition: all 0.14s ease;
+      display: flex; flex-direction: column; gap: 6px; position: relative;
+    }
+    .doc-item:hover { background: var(--bg-card-hover); border-color: var(--border-strong); }
+    .doc-item.active {
+      border-color: var(--accent); background: color-mix(in srgb, var(--accent-soft) 65%, var(--bg-card));
+      box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent);
+    }
+    .doc-item-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .doc-name { font-weight: 600; font-size: 12px; color: var(--text-primary); flex: 1; min-inline-size: 0; }
+    .doc-del {
+      opacity: 0; width: 20px; height: 20px; border: none; border-radius: 5px;
+      background: transparent; color: var(--text-muted); cursor: pointer; font-size: 11px;
+      display: grid; place-items: center; transition: opacity 0.12s, background 0.12s, color 0.12s;
+      flex-shrink: 0;
+    }
+    .doc-item:hover .doc-del, .doc-del:focus-visible { opacity: 1; }
+    .doc-del:hover { background: var(--danger-soft); color: var(--danger); }
+
+    .doc-meta { display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: var(--text-muted); gap: 6px; }
 
     .sidebar-footer {
-      padding: 12px 14px; border-top: 1px solid var(--border); background: rgba(9, 13, 22, 0.5);
-      display: flex; flex-direction: column; gap: 8px;
+      padding: 10px 12px; border-top: 1px solid var(--border);
+      background: color-mix(in srgb, var(--bg-app) 45%, var(--bg-panel));
+      display: flex; flex-direction: column; gap: 7px; flex-shrink: 0;
     }
     .progress-label { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--text-secondary); }
-    .progress-bar { height: 6px; border-radius: 999px; background: var(--bg-elevated); overflow: hidden; }
+    .progress-bar { height: 5px; border-radius: 999px; background: var(--bg-elevated); overflow: hidden; }
     .progress-fill { height: 100%; background: linear-gradient(90deg, var(--accent), var(--ok)); transition: width 0.3s ease; }
 
-    /* Center Pane: PDF Viewer with Bounding Box Layer */
+    /* Split Container (PDF + Resizer + Data) */
+    .split-area {
+      flex: 1; display: flex; min-inline-size: 0; height: 100%; overflow: hidden;
+    }
+
+    /* Center Pane: PDF Viewer */
     .pdf-pane {
-      display: flex; flex-direction: column; background: #0c111d;
-      border-right: 1px solid var(--border); overflow: hidden; position: relative;
+      flex: 1; min-inline-size: 320px; display: flex; flex-direction: column;
+      background: var(--bg-viewport); overflow: hidden; position: relative;
     }
-    .pdf-controls { display: flex; align-items: center; gap: 8px; }
-    .icon-btn {
-      width: 26px; height: 26px; border-radius: 6px; border: 1px solid var(--border);
-      background: var(--bg-card); color: var(--text-primary); cursor: pointer;
-      display: grid; place-items: center; font-size: 12px;
+    .pdf-toolbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 6px 12px; background: var(--bg-panel); border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
     }
-    .icon-btn:hover { background: var(--bg-card-hover); }
+    .pdf-toolbar-group { display: flex; align-items: center; gap: 6px; min-inline-size: 0; }
 
     .pdf-viewport {
-      flex: 1; overflow: auto; padding: 24px;
-      display: flex; justify-content: center; align-items: flex-start;
-      background-image: radial-gradient(rgba(148,163,184,0.08) 1px, transparent 1px);
+      flex: 1; overflow: auto; padding: 22px 24px 48px;
+      display: flex; flex-direction: column; align-items: center; gap: 22px;
+      background-image: radial-gradient(var(--dot-grid) 1px, transparent 1px);
       background-size: 18px 18px;
+      scroll-behavior: smooth;
     }
 
-    /* Simulated Crisp White PDF Paper */
-    .pdf-paper-wrap {
-      transform-origin: top center; transition: transform 0.18s ease;
+    /* Scaled Page Sizer (No clipping/dead-space on zoom!) */
+    .pdf-page-sizer {
+      position: relative; flex-shrink: 0;
+    }
+    .pdf-page-label {
+      position: absolute; top: -18px; right: 2px;
+      font-size: 10.5px; font-family: var(--font-mono); color: var(--text-muted);
+      user-select: none;
     }
     .pdf-paper {
-      position: relative; width: 560px; min-height: 740px;
+      position: relative; width: 560px; height: 740px;
+      transform-origin: top left;
       background: #ffffff; color: #1e293b; border-radius: 4px;
-      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255,255,255,0.08);
-      padding: 36px 38px; user-select: none; overflow: hidden;
+      box-shadow: var(--shadow-paper);
+      padding: 34px 36px; user-select: none;
+    }
+    .pdf-paper-content-clip {
+      position: relative; width: 100%; height: 100%; overflow: hidden;
     }
 
-    /* Scanning overlay animation */
+    /* Scan animation */
     .scan-line {
       position: absolute; left: 0; right: 0; height: 3px; top: 0;
       background: linear-gradient(90deg, transparent, #38bdf8, #818cf8, transparent);
       box-shadow: 0 0 18px 4px rgba(56, 189, 248, 0.7);
-      opacity: 0; pointer-events: none; z-index: 30;
+      opacity: 0; pointer-events: none; z-index: 35;
     }
     .pdf-paper.scanning .scan-line {
-      opacity: 1; animation: scanMove 1.1s ease-in-out infinite;
+      opacity: 1; animation: scanMove 1s ease-in-out infinite;
     }
     @keyframes scanMove {
-      0% { top: 0%; }
-      50% { top: 98%; }
-      100% { top: 0%; }
+      0% { top: 2%; }
+      50% { top: 96%; }
+      100% { top: 2%; }
     }
 
-    /* Realistic Invoice / Paper Typography */
-    .inv-header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #dc2626; padding-bottom: 14px; margin-bottom: 18px; }
-    .inv-title { color: #b91c1c; font-size: 20px; font-weight: 800; letter-spacing: 0.08em; }
-    .inv-sub { font-size: 11px; color: #64748b; margin-top: 4px; }
+    /* Document Typography (Invoice / Paper / Resume) */
+    .inv-header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #dc2626; padding-bottom: 12px; margin-bottom: 16px; }
+    .inv-title { color: #b91c1c; font-size: 19px; font-weight: 800; letter-spacing: 0.06em; }
+    .inv-sub { font-size: 10.5px; color: #64748b; margin-top: 3px; }
     .inv-stamp {
-      width: 68px; height: 42px; border: 2px solid rgba(220, 38, 38, 0.55); border-radius: 50%;
-      display: grid; place-items: center; color: rgba(220, 38, 38, 0.65); font-size: 9px; font-weight: 700;
+      width: 66px; height: 40px; border: 2px solid rgba(220, 38, 38, 0.55); border-radius: 50%;
+      display: grid; place-items: center; color: rgba(220, 38, 38, 0.65); font-size: 8.5px; font-weight: 700;
       transform: rotate(-12deg); text-align: center; line-height: 1.15;
     }
-    .inv-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 18px; font-size: 12px; }
-    .inv-box { border: 1px solid #cbd5e1; border-radius: 4px; padding: 10px 12px; background: #f8fafc; }
-    .inv-box-label { font-size: 10px; color: #64748b; text-transform: uppercase; margin-bottom: 6px; font-weight: 700; }
-    .inv-row { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 5px; line-height: 1.5; }
+    .inv-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px; font-size: 11.5px; }
+    .inv-box { border: 1px solid #cbd5e1; border-radius: 4px; padding: 9px 11px; background: #f8fafc; }
+    .inv-box-label { font-size: 9.5px; color: #64748b; text-transform: uppercase; margin-bottom: 5px; font-weight: 700; }
+    .inv-row { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 4px; line-height: 1.45; }
     .inv-row span:first-child { color: #64748b; flex-shrink: 0; }
     .inv-row strong { color: #0f172a; text-align: right; }
-
-    .inv-table { width: 100%; border-collapse: collapse; margin: 16px 0; font-size: 11.5px; }
-    .inv-table th { background: #f1f5f9; color: #475569; text-align: left; padding: 8px 10px; border: 1px solid #cbd5e1; font-weight: 700; }
-    .inv-table td { padding: 9px 10px; border: 1px solid #cbd5e1; color: #0f172a; }
+    .inv-table { width: 100%; border-collapse: collapse; margin: 14px 0; font-size: 11px; }
+    .inv-table th { background: #f1f5f9; color: #475569; text-align: left; padding: 7px 9px; border: 1px solid #cbd5e1; font-weight: 700; }
+    .inv-table td { padding: 8px 9px; border: 1px solid #cbd5e1; color: #0f172a; }
     .inv-total-bar {
       display: flex; justify-content: space-between; align-items: center;
-      padding: 12px 14px; background: #fef2f2; border: 1px solid #fecaca; border-radius: 4px;
-      margin-top: 14px;
+      padding: 11px 14px; background: #fef2f2; border: 1px solid #fecaca; border-radius: 4px; margin-top: 12px;
     }
     .inv-total-amount { font-size: 20px; font-weight: 800; color: #b91c1c; font-family: var(--font-mono); }
-    .inv-footer { margin-top: 26px; padding-top: 12px; border-top: 1px dashed #cbd5e1; font-size: 11px; color: #64748b; display: flex; justify-content: space-between; }
+    .doc-page-footer {
+      position: absolute; bottom: 0; left: 0; right: 0;
+      padding-top: 10px; border-top: 1px dashed #cbd5e1; font-size: 10.5px; color: #64748b;
+      display: flex; justify-content: space-between;
+    }
 
-    /* Academic Paper Layout */
+    /* Academic Paper Styles */
     .paper-tag { font-size: 10px; color: #475569; font-family: var(--font-mono); letter-spacing: 0.05em; margin-bottom: 8px; }
-    .paper-h1 { font-size: 18px; font-weight: 800; color: #0f172a; line-height: 1.35; margin-bottom: 10px; text-align: center; }
-    .paper-authors { font-size: 12px; color: #334155; text-align: center; margin-bottom: 16px; }
-    .paper-abstract { background: #f8fafc; border-left: 3px solid #334155; padding: 10px 14px; font-size: 11.5px; line-height: 1.65; color: #334155; margin-bottom: 16px; }
+    .paper-h1 { font-size: 17px; font-weight: 800; color: #0f172a; line-height: 1.35; margin-bottom: 8px; text-align: center; }
+    .paper-authors { font-size: 11.5px; color: #334155; text-align: center; margin-bottom: 14px; }
+    .paper-abstract { background: #f8fafc; border-left: 3px solid #334155; padding: 10px 13px; font-size: 11px; line-height: 1.6; color: #334155; margin-bottom: 14px; }
     .paper-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; font-size: 11px; line-height: 1.65; color: #334155; }
-    .paper-cols h3 { font-size: 12px; color: #0f172a; margin: 0 0 6px; text-transform: uppercase; letter-spacing: 0.03em; }
-    .paper-metrics { margin-top: 10px; border: 1px solid #cbd5e1; border-radius: 4px; padding: 8px 10px; background: #f8fafc; font-family: var(--font-mono); font-size: 11px; }
+    .paper-cols h3, .paper-sec h3 { font-size: 12px; color: #0f172a; margin: 0 0 6px; text-transform: uppercase; letter-spacing: 0.03em; }
+    .paper-sec { font-size: 11.5px; line-height: 1.65; color: #334155; margin-bottom: 16px; }
+    .paper-table { width: 100%; border-collapse: collapse; margin: 10px 0 14px; font-size: 11px; font-family: var(--font-mono); }
+    .paper-table th, .paper-table td { padding: 7px 9px; border-bottom: 1px solid #cbd5e1; text-align: left; }
+    .paper-table thead th { border-top: 2px solid #0f172a; border-bottom: 1.5px solid #0f172a; background: #f8fafc; color: #0f172a; }
+    .paper-highlight-box { padding: 10px 12px; background: #f0f9ff; border: 1px solid #bae6fd; border-radius: 4px; font-size: 11.5px; color: #0c4a6e; line-height: 1.55; }
 
-    /* Interactive Bounding Box Overlay */
-    .bbox-layer { position: absolute; inset: 0; pointer-events: none; z-index: 10; }
+    /* Resume Styles */
+    .res-head { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #0f172a; padding-bottom: 12px; margin-bottom: 16px; }
+    .res-name { font-size: 22px; font-weight: 800; color: #0f172a; letter-spacing: 0.02em; }
+    .res-role { font-size: 12.5px; color: #0369a1; font-weight: 700; margin-top: 4px; }
+    .res-contact { text-align: right; font-size: 11px; color: #475569; line-height: 1.6; }
+    .res-sec-title { font-size: 12px; font-weight: 800; color: #0f172a; text-transform: uppercase; letter-spacing: 0.05em; border-left: 3px solid #0284c7; padding-left: 8px; margin: 14px 0 8px; }
+    .res-card { padding: 9px 11px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 4px; font-size: 11.5px; line-height: 1.6; color: #334155; margin-bottom: 10px; }
+    .res-skills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+    .res-skill-chip { padding: 3px 8px; border-radius: 4px; background: #e0f2fe; color: #0369a1; font-size: 11px; font-weight: 600; font-family: var(--font-mono); }
+
+    /* Developer Block-ID Layer (B1..Bn) */
+    .block-layer { position: absolute; inset: 0; pointer-events: none; z-index: 8; display: none; }
+    .pdf-paper.show-blocks .block-layer { display: block; }
+    .raw-block {
+      position: absolute; border: 1px dashed rgba(124, 58, 237, 0.55);
+      background: rgba(139, 92, 246, 0.06); border-radius: 3px;
+    }
+    .raw-block-id {
+      position: absolute; top: 1px; right: 2px;
+      font-family: var(--font-mono); font-size: 9px; font-weight: 700;
+      color: #6d28d9; background: rgba(255, 255, 255, 0.88);
+      padding: 0 3px; border-radius: 2px; line-height: 1.3;
+    }
+
+    /* Interactive Field Bounding Box Overlay */
+    .bbox-layer { position: absolute; inset: 0; pointer-events: none; z-index: 15; }
     .bbox-rect {
       position: absolute; pointer-events: auto; cursor: pointer;
-      border-radius: 4px; transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+      border-radius: 4px; transition: all 0.18s cubic-bezier(0.22, 1, 0.36, 1);
       border: 1.5px dashed rgba(2, 132, 199, 0.45);
       background: rgba(56, 189, 248, 0.07);
     }
-    .bbox-rect:hover {
-      border-style: solid; border-color: #0284c7; background: rgba(56, 189, 248, 0.16);
-    }
-    .bbox-rect.warn-box {
-      border-color: rgba(217, 119, 6, 0.65); background: rgba(251, 191, 36, 0.14);
-    }
+    .pdf-paper.focus-only .bbox-rect:not(.active) { opacity: 0; pointer-events: none; }
+    .bbox-rect:hover { border-style: solid; border-color: #0284c7; background: rgba(56, 189, 248, 0.16); }
+    .bbox-rect.warn-box { border-color: rgba(217, 119, 6, 0.72); background: rgba(251, 191, 36, 0.15); }
     .bbox-rect.active {
-      border: 2.5px solid #0284c7; background: rgba(56, 189, 248, 0.24);
-      box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.28), 0 6px 20px rgba(2, 132, 199, 0.3);
-      z-index: 15;
+      border: 2.5px solid #0284c7; background: rgba(56, 189, 248, 0.22);
+      box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.28), 0 6px 18px rgba(2, 132, 199, 0.28);
+      z-index: 20; opacity: 1 !important; pointer-events: auto !important;
     }
     .bbox-rect.active.warn-box {
-      border-color: #d97706; background: rgba(251, 191, 36, 0.28);
-      box-shadow: 0 0 0 4px rgba(251, 191, 36, 0.35), 0 6px 20px rgba(217, 119, 6, 0.3);
+      border-color: #d97706; background: rgba(251, 191, 36, 0.26);
+      box-shadow: 0 0 0 4px rgba(251, 191, 36, 0.35), 0 6px 18px rgba(217, 119, 6, 0.28);
     }
     .bbox-tag {
       position: absolute; top: -24px; left: -2px; white-space: nowrap;
       padding: 2px 7px; border-radius: 5px; font-size: 10.5px; font-weight: 700;
       background: #0284c7; color: #fff; opacity: 0; transform: translateY(3px);
-      transition: all 0.16s ease; pointer-events: none;
-      box-shadow: 0 3px 10px rgba(0,0,0,0.35);
+      transition: all 0.15s ease; pointer-events: none;
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.32); z-index: 25;
     }
+    /* Prevent top clipping when box is near top edge */
+    .bbox-rect.tag-bottom .bbox-tag { top: calc(100% + 4px); transform: translateY(-3px); }
     .bbox-rect.warn-box .bbox-tag { background: #d97706; }
     .bbox-rect.active .bbox-tag, .bbox-rect:hover .bbox-tag { opacity: 1; transform: translateY(0); }
 
-    /* Right Pane: Extraction Form & Summary Grid */
+    /* Draggable Split Resizer */
+    .split-resizer {
+      width: 6px; cursor: col-resize; background: var(--border);
+      position: relative; flex-shrink: 0; transition: background 0.15s;
+      display: grid; place-items: center; z-index: 10;
+    }
+    .split-resizer::after {
+      content: ""; width: 2px; height: 32px; border-radius: 999px;
+      background: var(--text-muted); opacity: 0.45; transition: opacity 0.15s, background 0.15s;
+    }
+    .split-resizer:hover, .split-resizer.dragging { background: var(--accent-soft); }
+    .split-resizer:hover::after, .split-resizer.dragging::after { background: var(--accent); opacity: 1; }
+
+    /* Right Pane: Data Verification & Summary Grid */
     .data-pane {
+      width: var(--right-pane-ratio); min-inline-size: 340px;
       display: flex; flex-direction: column; background: var(--bg-panel); overflow: hidden;
     }
-    .data-body { flex: 1; overflow-y: auto; padding: 14px; }
+    .sub-bar {
+      padding: 7px 14px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      background: color-mix(in srgb, var(--bg-app) 35%, var(--bg-panel)); flex-wrap: wrap;
+    }
+    .data-body { flex: 1; overflow-y: auto; padding: 12px 14px; }
 
     .tip-banner {
-      padding: 9px 12px; border-radius: 8px; margin-bottom: 12px;
-      background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.22);
-      color: #bae6fd; font-size: 12px; line-height: 1.5; display: flex; gap: 8px; align-items: flex-start;
+      padding: 9px 11px; border-radius: 8px; margin-bottom: 11px;
+      background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
+      color: var(--text-primary); font-size: 12px; line-height: 1.5;
+      display: flex; gap: 8px; align-items: flex-start;
+    }
+    .tip-banner.warn {
+      background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 38%, transparent);
     }
 
-    /* Field Cards (Single Document Mode) */
-    .field-list { display: flex; flex-direction: column; gap: 9px; }
+    /* Field Cards */
+    .field-list { display: flex; flex-direction: column; gap: 8px; }
     .field-card {
-      padding: 11px 12px; border-radius: 9px; background: var(--bg-card);
-      border: 1px solid var(--border); cursor: pointer; transition: all 0.15s ease;
+      padding: 10px 12px; border-radius: 9px; background: var(--bg-card);
+      border: 1px solid var(--border); cursor: pointer;
+      transition: background 0.14s, border-color 0.14s, box-shadow 0.14s;
     }
-    .field-card:hover { background: var(--bg-card-hover); }
+    .field-card:hover { background: var(--bg-card-hover); border-color: var(--border-strong); }
     .field-card.active {
-      border-color: var(--accent); background: rgba(56, 189, 248, 0.08);
-      box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.25);
+      border-color: var(--accent); background: color-mix(in srgb, var(--accent-soft) 55%, var(--bg-card));
+      box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent);
     }
     .field-card.needs-review { border-left: 3px solid var(--warn); }
-    .field-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; gap: 8px; }
-    .field-label { font-size: 12px; font-weight: 600; color: var(--text-secondary); display: flex; align-items: center; gap: 6px; }
-    .field-badges { display: flex; align-items: center; gap: 6px; }
+    .field-card.not-found { border-left: 3px solid var(--text-muted); opacity: 0.92; }
+
+    .field-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; gap: 8px; flex-wrap: wrap; }
+    .field-label { font-size: 12px; font-weight: 700; color: var(--text-primary); display: flex; align-items: center; gap: 6px; }
+    .field-type { font-size: 10px; font-family: var(--font-mono); color: var(--text-muted); background: var(--bg-app); padding: 1px 5px; border-radius: 4px; }
+    .field-badges { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+
     .cite-chip {
       font-family: var(--font-mono); font-size: 10.5px; padding: 1px 6px; border-radius: 5px;
-      background: var(--bg-app); color: var(--accent); border: 1px solid rgba(56,189,248,0.28);
+      background: var(--bg-app); color: var(--accent);
+      border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+      cursor: pointer;
     }
+    .cite-chip.multi { color: var(--violet); border-color: color-mix(in srgb, var(--violet) 35%, transparent); }
+    .cite-chip.none { color: var(--text-muted); border-color: var(--border); cursor: default; }
+
     .field-input {
       width: 100%; padding: 7px 9px; border-radius: 6px;
       border: 1px solid var(--border-strong); background: var(--bg-app);
-      color: var(--text-primary); font-size: 13px; font-weight: 500; font-family: var(--font-sans);
-      transition: border-color 0.15s;
+      color: var(--text-primary); font-size: 12.5px; font-weight: 500;
+      transition: border-color 0.14s, box-shadow 0.14s;
     }
-    .field-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px rgba(56,189,248,0.2); }
-    .field-note { margin-top: 5px; font-size: 11px; color: var(--warn); display: flex; justify-content: space-between; align-items: center; }
+    .field-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent); }
+    .field-input.is-empty { font-style: italic; color: var(--text-muted); }
 
-    /* Summary Grid Table Mode */
-    .grid-wrap { border: 1px solid var(--border); border-radius: 9px; overflow: auto; background: var(--bg-card); }
-    .data-grid { width: 100%; border-collapse: collapse; font-size: 12px; }
-    .data-grid th {
-      text-align: left; padding: 9px 10px; background: var(--bg-app);
-      color: var(--text-secondary); font-weight: 600; border-bottom: 1px solid var(--border);
-      white-space: nowrap; position: sticky; top: 0;
+    .field-meta-row {
+      margin-top: 6px; font-size: 11px; display: flex; justify-content: space-between;
+      align-items: center; gap: 8px; flex-wrap: wrap;
     }
+    .field-warn-text { color: var(--warn); }
+    .field-audit-text { color: var(--text-muted); font-family: var(--font-mono); font-size: 10.5px; }
+    .inline-action {
+      border: none; background: transparent; color: var(--accent); font-size: 11px; font-weight: 600;
+      cursor: pointer; padding: 2px 5px; border-radius: 4px;
+    }
+    .inline-action:hover { background: var(--accent-soft); }
+    .inline-action.ok { color: var(--ok); }
+    .inline-action.ok:hover { background: var(--ok-soft); }
+
+    /* Responsive Sticky Summary Grid (Modern Web Guidance) */
+    .grid-wrap {
+      border: 1px solid var(--border); border-radius: 9px; overflow: auto;
+      max-block-size: calc(100vh - 220px); background: var(--bg-card);
+    }
+    .data-grid {
+      width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12px;
+    }
+    .data-grid caption {
+      position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%);
+    }
+    .data-grid thead th {
+      text-align: left; padding: 9px 11px; background: var(--bg-app);
+      color: var(--text-secondary); font-weight: 700;
+      border-bottom: 1px solid var(--border-strong); border-right: 1px solid var(--border);
+      white-space: nowrap; position: sticky; inset-block-start: 0; z-index: 3;
+    }
+    .data-grid thead th:first-child { inset-inline-start: 0; z-index: 4; }
+    .data-grid tbody th {
+      text-align: left; padding: 8px 11px; background: var(--bg-panel);
+      color: var(--text-primary); font-weight: 600;
+      border-bottom: 1px solid var(--border); border-right: 1px solid var(--border-strong);
+      position: sticky; inset-inline-start: 0; z-index: 2; max-width: 190px; cursor: pointer;
+    }
+    .data-grid tbody tr.active-row th { background: color-mix(in srgb, var(--accent-soft) 65%, var(--bg-panel)); }
     .data-grid td {
-      padding: 8px 10px; border-bottom: 1px solid var(--border); color: var(--text-primary);
-      cursor: pointer; white-space: nowrap; transition: background 0.12s;
+      padding: 8px 11px; border-bottom: 1px solid var(--border); border-right: 1px solid var(--border);
+      color: var(--text-primary); cursor: pointer; white-space: nowrap; max-width: 240px;
+      overflow: hidden; text-overflow: ellipsis; transition: background 0.12s;
     }
-    .data-grid tr:hover td { background: rgba(255,255,255,0.03); }
+    .data-grid tbody tr:hover td { background: color-mix(in srgb, var(--text-primary) 4%, transparent); }
     .data-grid td.active-cell {
-      background: rgba(56, 189, 248, 0.2) !important;
-      box-shadow: inset 0 0 0 1.5px var(--accent);
-      font-weight: 600;
+      background: color-mix(in srgb, var(--accent) 20%, transparent) !important;
+      box-shadow: inset 0 0 0 1.5px var(--accent); font-weight: 600;
     }
-    .data-grid td.warn-cell { color: var(--warn); background: rgba(251, 191, 36, 0.08); }
+    .data-grid td.warn-cell { color: var(--warn); background: var(--warn-soft); }
+    .data-grid td.empty-cell { color: var(--text-muted); font-style: italic; }
+    .grid-inline-input {
+      width: 100%; min-width: 120px; padding: 3px 6px; border-radius: 4px;
+      border: 1.5px solid var(--accent); background: var(--bg-app); color: var(--text-primary);
+      font-size: 12px;
+    }
 
-    /* Bottom Action Footer on Right Pane */
+    /* Right Pane Footer */
     .data-footer {
-      padding: 11px 14px; border-top: 1px solid var(--border); background: rgba(9,13,22,0.55);
-      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 10px 14px; border-top: 1px solid var(--border);
+      background: color-mix(in srgb, var(--bg-app) 50%, var(--bg-panel));
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-shrink: 0;
+    }
+    .cite-status {
+      font-size: 11px; color: var(--text-secondary); font-family: var(--font-mono);
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-inline-size: 0;
     }
 
-    /* Modal Dialog */
+    /* Drag & Drop Full Window Overlay */
+    .drop-overlay {
+      position: fixed; inset: 0; z-index: 90; display: none;
+      background: rgba(8, 12, 21, 0.78); backdrop-filter: blur(4px);
+      place-items: center; pointer-events: none;
+    }
+    .drop-overlay.visible { display: grid; }
+    .drop-overlay-box {
+      padding: 36px 52px; border-radius: 16px;
+      border: 2px dashed var(--accent); background: var(--bg-panel);
+      text-align: center; box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5);
+    }
+
+    /* Native Modal Dialogs (Modern Web Guidance) */
     dialog {
       margin: auto; border: 1px solid var(--border-strong); border-radius: 12px;
       background: var(--bg-panel); color: var(--text-primary); padding: 0;
-      width: min(500px, 92vw); box-shadow: 0 25px 60px rgba(0,0,0,0.65);
+      width: min(580px, 92vw); box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
     }
-    dialog::backdrop { background: rgba(4, 8, 16, 0.72); backdrop-filter: blur(4px); }
-    .modal-head { padding: 14px 18px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; }
-    .modal-body { padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; max-height: 60vh; overflow-y: auto; }
-    .modal-foot { padding: 12px 18px; border-top: 1px solid var(--border); display: flex; justify-content: flex-end; gap: 8px; }
-    .schema-row { display: grid; grid-template-columns: 1.2fr 0.8fr 1.6fr; gap: 8px; align-items: center; padding: 8px; background: var(--bg-card); border-radius: 7px; border: 1px solid var(--border); font-size: 12px; }
+    dialog:modal { overscroll-behavior: contain; }
+    dialog::backdrop {
+      background: rgba(4, 8, 16, 0.68); backdrop-filter: blur(4px);
+      overflow: hidden; overscroll-behavior: contain;
+    }
+    .modal-head {
+      padding: 14px 18px; border-bottom: 1px solid var(--border);
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .modal-head h1 { font-size: 15px; font-weight: 700; }
+    .modal-body {
+      padding: 16px 18px; display: flex; flex-direction: column; gap: 12px;
+      max-height: 65vh; overflow-y: auto;
+    }
+    .modal-foot {
+      padding: 12px 18px; border-top: 1px solid var(--border);
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    }
+
+    .schema-edit-row {
+      display: grid; grid-template-columns: 1.1fr 0.85fr 1.6fr auto; gap: 7px; align-items: center;
+      padding: 8px; background: var(--bg-card); border-radius: 8px; border: 1px solid var(--border);
+    }
+    .modal-input {
+      width: 100%; padding: 6px 8px; border-radius: 6px;
+      border: 1px solid var(--border-strong); background: var(--bg-app);
+      color: var(--text-primary); font-size: 12px;
+    }
+    .form-field { display: flex; flex-direction: column; gap: 5px; }
+    .form-field label { font-size: 12px; font-weight: 600; color: var(--text-secondary); }
+    .preset-row { display: flex; flex-wrap: wrap; gap: 6px; }
+    .export-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .export-card {
+      padding: 12px 10px; border-radius: 8px; border: 1.5px solid var(--border);
+      background: var(--bg-card); cursor: pointer; text-align: center;
+      display: flex; flex-direction: column; gap: 4px; transition: all 0.14s;
+    }
+    .export-card:hover { border-color: var(--border-strong); }
+    .export-card.active { border-color: var(--accent); background: var(--accent-soft); }
+    .code-box {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 10px 12px; border-radius: 8px; background: var(--bg-app);
+      border: 1px solid var(--border-strong); font-family: var(--font-mono); font-size: 13px;
+    }
 
     /* Toast */
     .toast {
-      position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%) translateY(20px);
-      background: #0f172a; color: #f8fafc; border: 1px solid rgba(56, 189, 248, 0.45);
+      position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%) translateY(18px);
+      background: #0f172a; color: #f8fafc; border: 1px solid rgba(56, 189, 248, 0.5);
       padding: 9px 16px; border-radius: 999px; font-size: 12.5px; font-weight: 500;
-      box-shadow: 0 12px 30px rgba(0,0,0,0.55); opacity: 0; pointer-events: none;
-      transition: all 0.22s ease; z-index: 100;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5); opacity: 0; pointer-events: none;
+      transition: all 0.2s ease; z-index: 120;
     }
     .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
-    @media (max-width: 1080px) {
-      .workspace { grid-template-columns: 190px 1fr 1fr; }
+    kbd {
+      font-family: var(--font-mono); font-size: 10px; padding: 1px 5px; border-radius: 4px;
+      background: var(--bg-elevated); border: 1px solid var(--border-strong); color: var(--text-secondary);
     }
   </style>
 </head>
 <body>
   <div class="app-shell">
-    <!-- Topbar -->
+    <!-- Topbar (Global controls only) -->
     <header class="topbar">
-      <div class="brand">
-        <div class="brand-logo">CG</div>
-        <span class="brand-title">CiteGrid</span>
-        <span class="badge-demo">v0.1 交互演示原型</span>
-      </div>
-
-      <div class="topbar-center">
-        <div class="segmented" aria-label="预设模板">
-          <button id="tpl-invoice" class="active" onclick="switchTemplate('invoice')">🧾 电子发票模板 (3份)</button>
-          <button id="tpl-paper" onclick="switchTemplate('paper')">📄 学术论文模板 (2份)</button>
+      <div class="topbar-left">
+        <div class="brand">
+          <div class="brand-logo">CG</div>
+          <span class="brand-title">CiteGrid</span>
+          <span class="badge-ver">v2 交互原型</span>
         </div>
-        <div class="segmented" aria-label="数据视图">
-          <button id="view-form" class="active" onclick="switchView('form')">单文档校对</button>
-          <button id="view-grid" onclick="switchView('grid')">多文档汇总表</button>
-        </div>
+        <div class="divider-v"></div>
+        <select id="template-select" class="select-control" aria-label="选择业务模板" onchange="switchTemplate(this.value)">
+          <option value="invoice">🧾 电子发票模板 (3 份)</option>
+          <option value="paper">📄 学术论文模板 (2 份 · 跨页)</option>
+          <option value="resume">👤 个人简历模板 (2 份 · 跨页)</option>
+        </select>
       </div>
 
       <div class="topbar-actions">
-        <button class="btn" onclick="openSchemaModal()">⚙️ 字段 Schema</button>
-        <button class="btn" onclick="simulateReExtract()">✨ 模拟 AI 重新提取</button>
-        <button class="btn btn-primary" onclick="exportCSV()">⬇️ 导出 Excel (CSV)</button>
+        <button class="btn" onclick="openModelModal()" title="配置本地 Ollama 或 OpenAI 兼容模型">
+          <span>⚡</span>
+          <span id="active-model-label">Ollama · qwen2.5:14b</span>
+        </button>
+        <button class="btn" onclick="openSchemaModal()">🧩 字段 Schema</button>
+        <button class="btn btn-primary" onclick="openExportModal()">⬇ 导出数据</button>
+        <button class="btn btn-ghost" onclick="openLocalModal()" title="一键本地启动命令">⌘ uvx 本地运行</button>
+        <button id="theme-btn" class="icon-btn" onclick="toggleTheme()" title="切换浅色/深色主题" aria-label="切换浅色或深色主题">☀</button>
       </div>
     </header>
 
-    <!-- Main 3-Pane Workspace -->
+    <!-- Main Workspace -->
     <main class="workspace">
-      <!-- Left: File Queue -->
-      <aside class="sidebar">
+      <!-- Left Sidebar: Collapsible Document Queue -->
+      <aside id="sidebar" class="sidebar" aria-label="文档队列">
         <div class="pane-header">
-          <span class="pane-title">文档队列</span>
-          <span id="doc-count" class="pill pill-info">3 份</span>
+          <div style="display:flex; align-items:center; gap:6px;">
+            <span class="pane-title">文档队列</span>
+            <span id="doc-count" class="pill pill-info">3 份</span>
+          </div>
+          <button class="icon-btn" onclick="toggleSidebar()" title="收起文档队列" aria-label="收起文档队列">◧</button>
         </div>
+
+        <div class="upload-strip">
+          <input id="file-input" type="file" accept=".pdf" multiple hidden onchange="handleFileUpload(this.files)" />
+          <button class="drop-btn" onclick="document.getElementById('file-input').click()">
+            <span>＋ 导入 PDF（或直接拖入窗口）</span>
+          </button>
+          <button class="btn btn-sm" style="justify-content:center;" onclick="simulateBatchExtract()">
+            ✨ 批量并发提取全部文档
+          </button>
+        </div>
+
         <div id="doc-list" class="doc-list"></div>
+
         <div class="sidebar-footer">
           <div class="progress-label">
             <span>人工核对进度</span>
@@ -391,82 +708,259 @@
           <div class="progress-bar">
             <div id="progress-fill" class="progress-fill" style="width: 33%"></div>
           </div>
-          <div style="font-size: 11px; color: var(--text-muted); line-height: 1.45;">
-            🔒 本地离线解析演示 · 数据不出本机
+          <div style="font-size: 11px; color: var(--text-muted); line-height: 1.4;">
+            🔒 本地离线优先 · 敏感文档不出本机
           </div>
         </div>
       </aside>
 
-      <!-- Center: PDF Visual Grounding Viewer -->
-      <section class="pdf-pane">
-        <div class="pane-header">
-          <span id="pdf-filename" class="pane-title" style="text-transform:none; color:var(--text-primary);">invoice_2026_01.pdf</span>
-          <div class="pdf-controls">
-            <span id="engine-tag" class="pill pill-info">PyMuPDF · 0.14s</span>
-            <button class="icon-btn" title="缩小" onclick="changeZoom(-0.1)">−</button>
-            <span id="zoom-label" style="font-size:11.5px; color:var(--text-secondary); min-width:38px; text-align:center;">100%</span>
-            <button class="icon-btn" title="放大" onclick="changeZoom(0.1)">+</button>
-          </div>
-        </div>
-        <div id="pdf-viewport" class="pdf-viewport">
-          <div id="pdf-paper-wrap" class="pdf-paper-wrap">
-            <div id="pdf-paper" class="pdf-paper">
-              <div class="scan-line"></div>
-              <div id="pdf-content"></div>
-              <div id="bbox-layer" class="bbox-layer"></div>
+      <!-- Split Area: PDF Viewer + Resizer + Structured Data Pane -->
+      <div id="split-area" class="split-area">
+        <!-- Center Pane: PDF Viewer -->
+        <section class="pdf-pane" aria-label="PDF 视觉溯源视图">
+          <div class="pdf-toolbar">
+            <div class="pdf-toolbar-group" style="flex:1; min-inline-size:120px;">
+              <button id="sidebar-expand-btn" class="icon-btn" style="display:none;" onclick="toggleSidebar()" title="展开文档队列" aria-label="展开文档队列">◧</button>
+              <div id="pdf-filename" class="filename" style="font-weight:700; font-size:12.5px; max-width:210px;"></div>
+              <select id="engine-select" class="select-control select-compact" aria-label="解析引擎" onchange="switchEngine(this.value)">
+                <option value="pymupdf">PyMuPDF · 极速</option>
+                <option value="docling">Docling · 扫描/复杂表</option>
+              </select>
+              <span id="engine-time" class="pill pill-info">0.14s</span>
+            </div>
+
+            <div class="pdf-toolbar-group">
+              <button id="page-prev" class="icon-btn" onclick="jumpPage(-1)" title="上一页" aria-label="上一页">‹</button>
+              <span id="page-indicator" style="font-size:11.5px; font-family:var(--font-mono); color:var(--text-secondary); min-width:34px; text-align:center;">1/1</span>
+              <button id="page-next" class="icon-btn" onclick="jumpPage(1)" title="下一页" aria-label="下一页">›</button>
+
+              <div class="divider-v" style="height:16px;"></div>
+
+              <button id="btn-focus-only" class="btn btn-sm btn-toggle" onclick="toggleFocusOnly()" title="隐藏未选中字段的虚线框，减少视觉干扰">仅当前框</button>
+              <button id="btn-block-mode" class="btn btn-sm btn-toggle-violet" onclick="toggleBlockMode()" title="透视底层 PyMuPDF/Docling 切分的确定性 Block-ID (B1..Bn)">Block 透视</button>
+
+              <div class="divider-v" style="height:16px;"></div>
+
+              <button class="icon-btn" onclick="changeZoom(-0.1)" title="缩小" aria-label="缩小">−</button>
+              <span id="zoom-label" style="font-size:11.5px; font-family:var(--font-mono); color:var(--text-secondary); min-width:36px; text-align:center;">100%</span>
+              <button class="icon-btn" onclick="changeZoom(0.1)" title="放大" aria-label="放大">+</button>
+              <button class="btn btn-sm" onclick="fitPdfWidth()" title="适应当前视口宽度">适应宽度</button>
             </div>
           </div>
-        </div>
-      </section>
 
-      <!-- Right: Structured Extraction & Verification Panel -->
-      <section class="data-pane">
-        <div class="pane-header">
-          <span id="right-pane-title" class="pane-title">结构化字段校对</span>
-          <span id="active-status-pill" class="pill pill-warn">1 项待复核</span>
-        </div>
-        <div id="data-body" class="data-body"></div>
-        <div class="data-footer">
-          <span style="font-size: 11.5px; color: var(--text-secondary);">
-            💡 点击任意字段或表格单元，左侧自动高亮定位出处
-          </span>
-          <button id="verify-btn" class="btn btn-ok" onclick="toggleVerified()">✓ 标记当前文档已核对</button>
-        </div>
-      </section>
+          <div id="pdf-viewport" class="pdf-viewport"></div>
+        </section>
+
+        <!-- Draggable Split Resizer -->
+        <div id="split-resizer" class="split-resizer" role="separator" aria-orientation="vertical" aria-label="拖拽调整左右栏宽度" title="拖拽调整宽度（双击重置）"></div>
+
+        <!-- Right Pane: Structured Form & Multi-Doc Summary Grid -->
+        <section id="data-pane" class="data-pane" aria-label="结构化数据校对区">
+          <div class="pane-header">
+            <div class="segmented" role="tablist" aria-label="数据视图切换">
+              <button id="view-form" role="tab" aria-selected="true" class="active" onclick="switchView('form')">单文档校对</button>
+              <button id="view-grid" role="tab" aria-selected="false" onclick="switchView('grid')">多文档汇总表</button>
+            </div>
+
+            <div style="display:flex; align-items:center; gap:6px;">
+              <span id="active-status-pill" class="pill pill-warn">1 项待复核</span>
+              <button class="btn btn-sm" onclick="simulateSingleExtract()" title="对当前文档重新调用 AI 提取">✨ 重提</button>
+            </div>
+          </div>
+
+          <div id="sub-bar" class="sub-bar"></div>
+          <div id="data-body" class="data-body"></div>
+
+          <div class="data-footer">
+            <div id="cite-status" class="cite-status">引用：P.1 · B12</div>
+            <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
+              <button id="verify-toggle-btn" class="btn btn-sm" onclick="toggleVerified()">标记已核对</button>
+              <button id="verify-next-btn" class="btn btn-ok" onclick="approveAndNext()" title="快捷键 Cmd/Ctrl + Enter">
+                ✓ 通过并下一份 <kbd>⌘↵</kbd>
+              </button>
+            </div>
+          </div>
+        </section>
+      </div>
     </main>
   </div>
 
-  <!-- Schema Preview Dialog -->
-  <dialog id="schema-dialog">
-    <div class="modal-head">
-      <strong style="font-size: 14px;">当前提取 Schema 配置</strong>
-      <button class="icon-btn" onclick="document.getElementById('schema-dialog').close()">✕</button>
+  <!-- Full-window Drag & Drop Overlay -->
+  <div id="drop-overlay" class="drop-overlay">
+    <div class="drop-overlay-box">
+      <div style="font-size:32px; margin-bottom:8px;">📄</div>
+      <div style="font-size:16px; font-weight:700; margin-bottom:6px;">松开鼠标导入 PDF 文档</div>
+      <div style="font-size:12.5px; color:var(--text-secondary);">将模拟本地 PyMuPDF 极速解析并加入当前模板队列</div>
     </div>
-    <div id="schema-modal-body" class="modal-body"></div>
+  </div>
+
+  <!-- Modal 1: Editable Schema Configuration -->
+  <dialog id="schema-dialog" closedby="any" aria-labelledby="schema-dialog-title">
+    <div class="modal-head">
+      <h1 id="schema-dialog-title">自定义提取 Schema 字段</h1>
+      <form method="dialog"><button class="icon-btn" aria-label="关闭">✕</button></form>
+    </div>
+    <div class="modal-body">
+      <div style="font-size:12px; color:var(--text-secondary); line-height:1.5;">
+        增删或修改提取字段后，点击「应用 Schema」将实时同步到单文档校对卡片与多文档汇总表。
+      </div>
+      <div id="schema-editor-list" style="display:flex; flex-direction:column; gap:8px;"></div>
+      <button class="btn" style="align-self:flex-start;" onclick="addDraftSchemaRow()">＋ 新增字段</button>
+    </div>
     <div class="modal-foot">
-      <button class="btn" onclick="document.getElementById('schema-dialog').close()">关闭</button>
+      <span style="font-size:11.5px; color:var(--text-muted);">支持 String / Number / Date / List 类型</span>
+      <div style="display:flex; gap:8px;">
+        <form method="dialog"><button class="btn">取消</button></form>
+        <button class="btn btn-primary" onclick="applySchemaChanges()">应用 Schema</button>
+      </div>
     </div>
   </dialog>
 
-  <div id="toast" class="toast"></div>
+  <!-- Modal 2: Local & OpenAI-Compatible Model Config -->
+  <dialog id="model-dialog" closedby="any" aria-labelledby="model-dialog-title">
+    <div class="modal-head">
+      <h1 id="model-dialog-title">模型与隐私提取配置</h1>
+      <form method="dialog"><button class="icon-btn" aria-label="关闭">✕</button></form>
+    </div>
+    <div class="modal-body">
+      <div class="tip-banner" style="margin-bottom:0;">
+        <span>🔒</span>
+        <div><strong>本地优先架构：</strong>默认直连本机 Ollama，或自定义任意 OpenAI 兼容接口。API Key 仅保存在本地环境，不经过任何第三方中转。</div>
+      </div>
+
+      <div class="form-field">
+        <label>快速预设</label>
+        <div class="preset-row">
+          <button class="btn btn-sm" onclick="applyModelPreset('ollama')">🦙 Ollama 本地</button>
+          <button class="btn btn-sm" onclick="applyModelPreset('deepseek')">🐋 DeepSeek</button>
+          <button class="btn btn-sm" onclick="applyModelPreset('openai')">⚡ OpenAI</button>
+          <button class="btn btn-sm" onclick="applyModelPreset('gemini')">✦ Gemini</button>
+        </div>
+      </div>
+
+      <div class="form-field">
+        <label for="cfg-base-url">API Base URL</label>
+        <input id="cfg-base-url" class="modal-input" type="text" value="http://localhost:11434/v1" />
+      </div>
+
+      <div style="display:grid; grid-template-columns:1.2fr 1fr; gap:10px;">
+        <div class="form-field">
+          <label for="cfg-model-name">模型名称 (Model)</label>
+          <input id="cfg-model-name" class="modal-input" type="text" value="qwen2.5:14b" />
+        </div>
+        <div class="form-field">
+          <label for="cfg-concurrency">批量并发数：<span id="cfg-concurrency-val">4</span></label>
+          <input id="cfg-concurrency" type="range" min="1" max="8" value="4" oninput="document.getElementById('cfg-concurrency-val').textContent=this.value" style="margin-top:6px;" />
+        </div>
+      </div>
+
+      <div class="form-field">
+        <label for="cfg-api-key">API Key（本地 Ollama 可留空）</label>
+        <input id="cfg-api-key" class="modal-input" type="password" placeholder="sk-..." />
+      </div>
+    </div>
+    <div class="modal-foot">
+      <span class="pill pill-ok">演示模式：模拟真实提取响应</span>
+      <div style="display:flex; gap:8px;">
+        <form method="dialog"><button class="btn">取消</button></form>
+        <button class="btn btn-primary" onclick="saveModelConfig()">保存配置</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Modal 3: Multi-format Export -->
+  <dialog id="export-dialog" closedby="any" aria-labelledby="export-dialog-title">
+    <div class="modal-head">
+      <h1 id="export-dialog-title">导出结构化数据</h1>
+      <form method="dialog"><button class="icon-btn" aria-label="关闭">✕</button></form>
+    </div>
+    <div class="modal-body">
+      <div class="export-grid">
+        <button type="button" id="exp-fmt-xlsx" class="export-card active" onclick="selectExportFormat('xlsx')">
+          <strong style="font-size:14px;">📊 Excel (.xls)</strong>
+          <span style="font-size:11px; color:var(--text-secondary);">带表头与告警底色，WPS/Excel 直开</span>
+        </button>
+        <button type="button" id="exp-fmt-csv" class="export-card" onclick="selectExportFormat('csv')">
+          <strong style="font-size:14px;">📑 CSV (.csv)</strong>
+          <span style="font-size:11px; color:var(--text-secondary);">UTF-8 BOM，无中文乱码</span>
+        </button>
+        <button type="button" id="exp-fmt-json" class="export-card" onclick="selectExportFormat('json')">
+          <strong style="font-size:14px;">{ } JSON (.json)</strong>
+          <span style="font-size:11px; color:var(--text-secondary);">含完整 bbox 坐标供 RAG/程序调用</span>
+        </button>
+      </div>
+
+      <div style="display:flex; flex-direction:column; gap:8px; padding:10px 12px; background:var(--bg-card); border-radius:8px; border:1px solid var(--border);">
+        <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:12.5px;">
+          <input id="exp-include-cite" type="checkbox" checked onchange="updateExportSummary()" />
+          <span>附带出处页码、Block-ID 与置信度（便于审计溯源）</span>
+        </label>
+        <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:12.5px;">
+          <input id="exp-verified-only" type="checkbox" onchange="updateExportSummary()" />
+          <span>仅导出已人工核对完成的文档</span>
+        </label>
+      </div>
+
+      <div id="export-preview-note" style="font-size:12px; color:var(--text-secondary);"></div>
+    </div>
+    <div class="modal-foot">
+      <span style="font-size:11.5px; color:var(--text-muted);">100% 浏览器本地生成文件</span>
+      <div style="display:flex; gap:8px;">
+        <form method="dialog"><button class="btn">取消</button></form>
+        <button class="btn btn-primary" onclick="executeExport()">立即导出</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Modal 4: Local Run (uvx citegrid) -->
+  <dialog id="local-dialog" closedby="any" aria-labelledby="local-dialog-title">
+    <div class="modal-head">
+      <h1 id="local-dialog-title">本地一键运行 CiteGrid</h1>
+      <form method="dialog"><button class="icon-btn" aria-label="关闭">✕</button></form>
+    </div>
+    <div class="modal-body">
+      <p style="font-size:12.5px; color:var(--text-secondary); line-height:1.6;">
+        当前为免安装交互演示原型。正式版无需配置 Node.js、Docker 或数据库，在终端运行一行命令即可在本地打开完整版校对工作台，所有 PDF 均在本机解析：
+      </p>
+      <div class="code-box">
+        <code>uvx citegrid</code>
+        <button class="btn btn-sm btn-primary" onclick="copyText('uvx citegrid')">复制命令</button>
+      </div>
+      <div style="font-size:12px; color:var(--text-secondary); line-height:1.6;">
+        • 底层确定性解析：PyMuPDF（极速）/ Docling（扫描件与复杂表格）<br />
+        • 溯源原理：解析器分配 <code>B1..Bn</code> 文本块 → LLM 仅输出字段值与 <code>source_block_ids</code> → 精确反查原图坐标
+      </div>
+    </div>
+    <div class="modal-foot">
+      <span class="pill pill-info">MIT Open Source</span>
+      <form method="dialog"><button class="btn">知道了</button></form>
+    </div>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script>
+    /* =========================================================================
+       Rich Demo Datasets: 3 PRD Templates, Multi-Page PDFs, Multi-BBox & Not Found
+       ========================================================================= */
     const DATASETS = {
       invoice: {
         label: '电子发票',
         schema: [
           { key: 'invoice_no', label: '发票号码', type: 'String', desc: '右上角 8-20 位数字发票编号' },
           { key: 'issue_date', label: '开票日期', type: 'Date', desc: 'YYYY-MM-DD 格式开票日期' },
-          { key: 'seller', label: '销售方名称', type: 'String', desc: '收款/开票公司完整名称' },
           { key: 'buyer', label: '购买方名称', type: 'String', desc: '付款公司抬头' },
-          { key: 'item_summary', label: '项目明细摘要', type: 'String', desc: '核心商品或云服务名称' },
+          { key: 'seller', label: '销售方名称', type: 'String', desc: '收款/开票公司完整名称' },
+          { key: 'item_summary', label: '项目明细摘要', type: 'String', desc: '核心商品或服务名称' },
+          { key: 'order_ref', label: '关联订单/合同号', type: 'String', desc: '备注区订单号或合同编号（可选）' },
           { key: 'total_amount', label: '价税合计（元）', type: 'Number', desc: '最终含税应付总金额' }
         ],
         docs: [
           {
             id: 'inv-1',
             filename: 'INV-2026-0891_星云算力.pdf',
-            engineTime: '0.14s',
+            engineTime: { pymupdf: '0.14s', docling: '0.78s' },
+            pages: 1,
             verified: false,
             raw: {
               title: '电子发票（普通发票）',
@@ -477,26 +971,38 @@
               buyer: '杭州极简创新网络有限公司',
               buyerTax: '91330106MA2H7Y112E',
               item: '*信息技术服务* GPU 集群推理算力月结包',
-              qty: '1 批',
-              net: '¥12,150.94',
-              tax: '¥729.06',
-              total: '¥12,880.00',
+              qty: '1 批', net: '¥12,150.94', tax: '¥729.06', total: '¥12,880.00',
               remark: '订单号 #CLD-99201 · 仅供报销凭证演示'
             },
+            blocks: [
+              { id: 'B1', page: 1, bbox: { left: 36, top: 34, width: 230, height: 42 } },
+              { id: 'B2', page: 1, bbox: { left: 325, top: 38, width: 196, height: 22 } },
+              { id: 'B3', page: 1, bbox: { left: 382, top: 61, width: 138, height: 22 } },
+              { id: 'B4', page: 1, bbox: { left: 46, top: 138, width: 222, height: 24 } },
+              { id: 'B5', page: 1, bbox: { left: 292, top: 138, width: 222, height: 24 } },
+              { id: 'B6', page: 1, bbox: { left: 44, top: 248, width: 226, height: 36 } },
+              { id: 'B7', page: 1, bbox: { left: 364, top: 326, width: 148, height: 34 } },
+              { id: 'B8', page: 1, bbox: { left: 38, top: 400, width: 270, height: 24 } }
+            ],
             fields: {
-              invoice_no:   { value: '263120000008914521', conf: 0.99, page: 1, bbox: { left: 325, top: 44, width: 192, height: 22 } },
-              issue_date:   { value: '2026-11-18',         conf: 0.98, page: 1, bbox: { left: 390, top: 68, width: 125, height: 22 } },
-              buyer:        { value: '杭州极简创新网络有限公司', conf: 0.97, page: 1, bbox: { left: 50, top: 138, width: 215, height: 24 } },
-              seller:       { value: '上海星云智算科技有限公司', conf: 0.99, page: 1, bbox: { left: 294, top: 138, width: 216, height: 24 } },
-              item_summary: { value: 'GPU 集群推理算力月结包',  conf: 0.95, page: 1, bbox: { left: 46, top: 274, width: 220, height: 34 } },
-              // Deliberately plant a low-confidence typo (12800 vs 12880 on PDF) so user experiences visual verification!
-              total_amount: { value: '12,800.00', conf: 0.71, page: 1, warning: 'AI 置信度偏低（71%），请核对左侧红框原图金额！', bbox: { left: 365, top: 342, width: 148, height: 36 } }
+              invoice_no:   { value: '263120000008914521', conf: 0.99, page: 1, blockIds: ['B2'], bboxes: [{ page: 1, left: 325, top: 38, width: 196, height: 22 }] },
+              issue_date:   { value: '2026-11-18', conf: 0.98, page: 1, blockIds: ['B3'], bboxes: [{ page: 1, left: 382, top: 61, width: 138, height: 22 }] },
+              buyer:        { value: '杭州极简创新网络有限公司', conf: 0.97, page: 1, blockIds: ['B4'], bboxes: [{ page: 1, left: 46, top: 138, width: 222, height: 24 }] },
+              seller:       { value: '上海星云智算科技有限公司', conf: 0.99, page: 1, blockIds: ['B5'], bboxes: [{ page: 1, left: 292, top: 138, width: 222, height: 24 }] },
+              item_summary: { value: 'GPU 集群推理算力月结包', conf: 0.95, page: 1, blockIds: ['B6'], bboxes: [{ page: 1, left: 44, top: 248, width: 226, height: 36 }] },
+              order_ref:    { value: '#CLD-99201', conf: 0.94, page: 1, blockIds: ['B8'], bboxes: [{ page: 1, left: 38, top: 400, width: 150, height: 24 }] },
+              total_amount: {
+                value: '12,800.00', aiValue: '12,800.00', conf: 0.71, page: 1, blockIds: ['B7'],
+                warning: 'AI 置信度偏低（71%），原图疑似为 12,880.00，请核对左侧红框！',
+                bboxes: [{ page: 1, left: 364, top: 326, width: 148, height: 34 }]
+              }
             }
           },
           {
             id: 'inv-2',
             filename: 'INV-2026-0904_飞羽办公.pdf',
-            engineTime: '0.11s',
+            engineTime: { pymupdf: '0.11s', docling: '0.69s' },
+            pages: 1,
             verified: true,
             raw: {
               title: '电子发票（增值税专用发票）',
@@ -507,25 +1013,34 @@
               buyer: '杭州极简创新网络有限公司',
               buyerTax: '91330106MA2H7Y112E',
               item: '*软件服务* 企业团队协作年费订阅（15席）',
-              qty: '15 席',
-              net: '¥4,528.30',
-              tax: '¥271.70',
-              total: '¥4,800.00',
+              qty: '15 席', net: '¥4,528.30', tax: '¥271.70', total: '¥4,800.00',
               remark: '合同编号 FY-2026-Q4'
             },
+            blocks: [
+              { id: 'B1', page: 1, bbox: { left: 36, top: 34, width: 230, height: 42 } },
+              { id: 'B2', page: 1, bbox: { left: 325, top: 38, width: 196, height: 22 } },
+              { id: 'B3', page: 1, bbox: { left: 382, top: 61, width: 138, height: 22 } },
+              { id: 'B4', page: 1, bbox: { left: 46, top: 138, width: 222, height: 24 } },
+              { id: 'B5', page: 1, bbox: { left: 292, top: 138, width: 222, height: 24 } },
+              { id: 'B6', page: 1, bbox: { left: 44, top: 248, width: 226, height: 36 } },
+              { id: 'B7', page: 1, bbox: { left: 364, top: 326, width: 148, height: 34 } },
+              { id: 'B8', page: 1, bbox: { left: 38, top: 400, width: 185, height: 24 } }
+            ],
             fields: {
-              invoice_no:   { value: '261100000009041187', conf: 0.99, page: 1, bbox: { left: 325, top: 44, width: 192, height: 22 } },
-              issue_date:   { value: '2026-11-24',         conf: 0.99, page: 1, bbox: { left: 390, top: 68, width: 125, height: 22 } },
-              buyer:        { value: '杭州极简创新网络有限公司', conf: 0.98, page: 1, bbox: { left: 50, top: 138, width: 215, height: 24 } },
-              seller:       { value: '北京飞羽数字办公有限公司', conf: 0.99, page: 1, bbox: { left: 294, top: 138, width: 216, height: 24 } },
-              item_summary: { value: '企业团队协作年费订阅（15席）', conf: 0.96, page: 1, bbox: { left: 46, top: 274, width: 220, height: 34 } },
-              total_amount: { value: '4,800.00', conf: 0.99, page: 1, bbox: { left: 365, top: 342, width: 148, height: 36 } }
+              invoice_no:   { value: '261100000009041187', conf: 0.99, page: 1, blockIds: ['B2'], bboxes: [{ page: 1, left: 325, top: 38, width: 196, height: 22 }] },
+              issue_date:   { value: '2026-11-24', conf: 0.99, page: 1, blockIds: ['B3'], bboxes: [{ page: 1, left: 382, top: 61, width: 138, height: 22 }] },
+              buyer:        { value: '杭州极简创新网络有限公司', conf: 0.98, page: 1, blockIds: ['B4'], bboxes: [{ page: 1, left: 46, top: 138, width: 222, height: 24 }] },
+              seller:       { value: '北京飞羽数字办公有限公司', conf: 0.99, page: 1, blockIds: ['B5'], bboxes: [{ page: 1, left: 292, top: 138, width: 222, height: 24 }] },
+              item_summary: { value: '企业团队协作年费订阅（15席）', conf: 0.96, page: 1, blockIds: ['B6'], bboxes: [{ page: 1, left: 44, top: 248, width: 226, height: 36 }] },
+              order_ref:    { value: 'FY-2026-Q4', conf: 0.97, page: 1, blockIds: ['B8'], bboxes: [{ page: 1, left: 38, top: 400, width: 185, height: 24 }] },
+              total_amount: { value: '4,800.00', conf: 0.99, page: 1, blockIds: ['B7'], bboxes: [{ page: 1, left: 364, top: 326, width: 148, height: 34 }] }
             }
           },
           {
             id: 'inv-3',
             filename: 'INV-2026-1022_速途差旅.pdf',
-            engineTime: '0.16s',
+            engineTime: { pymupdf: '0.16s', docling: '0.84s' },
+            pages: 1,
             verified: false,
             raw: {
               title: '电子发票（普通发票）',
@@ -536,37 +1051,46 @@
               buyer: '杭州极简创新网络有限公司',
               buyerTax: '91330106MA2H7Y112E',
               item: '*经纪代理服务* 上海-深圳往返机票及酒店代订',
-              qty: '1 次',
-              net: '¥3,188.68',
-              tax: '¥191.32',
-              total: '¥3,380.00',
-              remark: '出差审批单 #TR-20261203'
+              qty: '1 次', net: '¥3,188.68', tax: '¥191.32', total: '¥3,380.00',
+              remark: '无（差旅平台自动开具）'
             },
+            blocks: [
+              { id: 'B1', page: 1, bbox: { left: 36, top: 34, width: 230, height: 42 } },
+              { id: 'B2', page: 1, bbox: { left: 325, top: 38, width: 196, height: 22 } },
+              { id: 'B3', page: 1, bbox: { left: 382, top: 61, width: 138, height: 22 } },
+              { id: 'B4', page: 1, bbox: { left: 46, top: 138, width: 222, height: 24 } },
+              { id: 'B5', page: 1, bbox: { left: 292, top: 138, width: 222, height: 24 } },
+              { id: 'B6', page: 1, bbox: { left: 44, top: 248, width: 226, height: 36 } },
+              { id: 'B7', page: 1, bbox: { left: 364, top: 326, width: 148, height: 34 } }
+            ],
             fields: {
-              invoice_no:   { value: '264403000010227730', conf: 0.98, page: 1, bbox: { left: 325, top: 44, width: 192, height: 22 } },
-              issue_date:   { value: '2026-12-03',         conf: 0.97, page: 1, bbox: { left: 390, top: 68, width: 125, height: 22 } },
-              buyer:        { value: '杭州极简创新网络有限公司', conf: 0.98, page: 1, bbox: { left: 50, top: 138, width: 215, height: 24 } },
-              seller:       { value: '深圳速途商旅服务股份有限公司', conf: 0.97, page: 1, bbox: { left: 294, top: 138, width: 216, height: 24 } },
-              item_summary: { value: '上海-深圳往返机票及酒店代订', conf: 0.94, page: 1, bbox: { left: 46, top: 274, width: 220, height: 34 } },
-              total_amount: { value: '3,380.00', conf: 0.98, page: 1, bbox: { left: 365, top: 342, width: 148, height: 36 } }
+              invoice_no:   { value: '264403000010227730', conf: 0.98, page: 1, blockIds: ['B2'], bboxes: [{ page: 1, left: 325, top: 38, width: 196, height: 22 }] },
+              issue_date:   { value: '2026-12-03', conf: 0.97, page: 1, blockIds: ['B3'], bboxes: [{ page: 1, left: 382, top: 61, width: 138, height: 22 }] },
+              buyer:        { value: '杭州极简创新网络有限公司', conf: 0.98, page: 1, blockIds: ['B4'], bboxes: [{ page: 1, left: 46, top: 138, width: 222, height: 24 }] },
+              seller:       { value: '深圳速途商旅服务股份有限公司', conf: 0.97, page: 1, blockIds: ['B5'], bboxes: [{ page: 1, left: 292, top: 138, width: 222, height: 24 }] },
+              item_summary: { value: '上海-深圳往返机票及酒店代订', conf: 0.94, page: 1, blockIds: ['B6'], bboxes: [{ page: 1, left: 44, top: 248, width: 226, height: 36 }] },
+              order_ref:    { value: '', notFound: true, conf: 0, page: null, blockIds: [], bboxes: [] },
+              total_amount: { value: '3,380.00', conf: 0.98, page: 1, blockIds: ['B7'], bboxes: [{ page: 1, left: 364, top: 326, width: 148, height: 34 }] }
             }
           }
         ]
       },
+
       paper: {
         label: '学术论文',
         schema: [
           { key: 'title', label: '论文标题', type: 'String', desc: '完整英文或中文论文标题' },
           { key: 'authors', label: '核心作者 / 机构', type: 'String', desc: '第一作者与所属实验室' },
-          { key: 'method', label: '核心方法', type: 'String', desc: '论文提出的新架构或核心算法名称' },
-          { key: 'dataset', label: '评测数据集', type: 'String', desc: '实验使用的基准数据集' },
-          { key: 'key_result', label: '关键指标提升', type: 'String', desc: '最核心的量化精度/速度结果' }
+          { key: 'method', label: '核心方法（多块引用）', type: 'String', desc: '提出的新架构与关键工程机制' },
+          { key: 'dataset', label: '评测数据集（第 2 页）', type: 'List', desc: '实验使用的基准数据集' },
+          { key: 'key_result', label: '关键指标提升（第 2 页）', type: 'String', desc: '主表核心量化精度与延迟结果' }
         ],
         docs: [
           {
             id: 'pap-1',
             filename: 'arXiv_2604_LayoutGround.pdf',
-            engineTime: '0.22s',
+            engineTime: { pymupdf: '0.22s', docling: '1.15s' },
+            pages: 2,
             verified: false,
             raw: {
               tag: 'ARXIV:2604.11820V2 [CS.CL] · PREPRINT 2026',
@@ -574,23 +1098,59 @@
               authors: 'L. Chen, M. Patel, K. Sato — OpenDoc Research Lab',
               abstract: 'Structured extraction from complex PDFs frequently suffers from silent LLM hallucinations. We introduce LayoutGround, a lightweight block-ID anchoring protocol that binds deterministic parser bounding boxes to LLM structured outputs without requiring model-predicted pixel coordinates.',
               col1Title: '1. Proposed Method',
-              col1Text: 'Instead of prompting vision-language models to regress raw coordinates, LayoutGround assigns compact semantic IDs (B1..Bn) from PyMuPDF/Docling layout trees. The extraction model returns typed JSON coupled with explicit source_block_ids.',
-              col2Title: '2. Experiments & Results',
-              col2Text: 'We evaluate across DocVQA-Struct, FinTabNet, and RealInvoice-2K benchmarks. Our approach achieves 96.4% citation precision while cutting verification latency by 63% compared to raw coordinate regression.',
-              metrics: 'Benchmark: DocVQA-Struct, FinTabNet, RealInvoice-2K | Precision: 96.4% (+14.2%) | Latency: -63%'
+              col1Text: 'Instead of prompting vision-language models to regress raw pixel coordinates, LayoutGround assigns compact semantic IDs (B1..Bn) from PyMuPDF/Docling layout trees.',
+              col1Text2: 'During inference, the extraction model emits typed JSON coupled with explicit source_block_ids, which the deterministic backend resolves back to exact normalized bounding boxes.',
+              col2Title: '2. Architecture Benefits',
+              col2Text: 'Because coordinate regression is eliminated, any OpenAI-compatible model—from local 7B Ollama weights to frontier APIs—achieves pixel-accurate grounding out of the box.',
+              p2SecTitle: '3. Experimental Setup & Benchmarks',
+              p2Benchmarks: 'We evaluate across three public and industrial document benchmarks: DocVQA-Struct (1,200 multi-page reports), FinTabNet (complex financial tables), and RealInvoice-2K (Chinese/English tax invoices).',
+              p2TableRows: [
+                ['Direct VLM Coord Regression', '82.2%', '1.00x', 'No'],
+                ['Fuzzy Text Substring Match', '88.7%', '0.52x', 'Partial'],
+                ['LayoutGround (Ours)', '96.4% (+14.2%)', '0.37x (-63%)', '100% Exact']
+              ],
+              p2Conclusion: 'Key Finding: LayoutGround reaches 96.4% citation alignment precision (+14.2% over direct VLM coordinate prediction) while reducing human verification latency by 63%.'
             },
+            blocks: [
+              { id: 'B1', page: 1, bbox: { left: 40, top: 54, width: 480, height: 50 } },
+              { id: 'B2', page: 1, bbox: { left: 108, top: 108, width: 344, height: 22 } },
+              { id: 'B3', page: 1, bbox: { left: 36, top: 142, width: 488, height: 82 } },
+              { id: 'B4', page: 1, bbox: { left: 36, top: 266, width: 236, height: 76 } },
+              { id: 'B5', page: 1, bbox: { left: 36, top: 348, width: 236, height: 78 } },
+              { id: 'B6', page: 1, bbox: { left: 288, top: 266, width: 236, height: 96 } },
+              { id: 'B7', page: 2, bbox: { left: 36, top: 76, width: 488, height: 58 } },
+              { id: 'B8', page: 2, bbox: { left: 36, top: 262, width: 488, height: 32 } },
+              { id: 'B9', page: 2, bbox: { left: 36, top: 308, width: 488, height: 60 } }
+            ],
             fields: {
-              title:      { value: 'LayoutGround: Block-Anchored Citation Alignment for Zero-Hallucination Document Extraction', conf: 0.99, page: 1, bbox: { left: 42, top: 58, width: 476, height: 50 } },
-              authors:    { value: 'L. Chen, M. Patel, K. Sato (OpenDoc Research Lab)', conf: 0.98, page: 1, bbox: { left: 112, top: 112, width: 336, height: 22 } },
-              method:     { value: 'LayoutGround（基于确定性 Block-ID 锚定的溯源协议）', conf: 0.96, page: 1, bbox: { left: 38, top: 274, width: 235, height: 118 } },
-              dataset:    { value: 'DocVQA-Struct, FinTabNet, RealInvoice-2K', conf: 0.98, page: 1, bbox: { left: 288, top: 274, width: 235, height: 58 } },
-              key_result: { value: '溯源准确率 96.4%（+14.2%），核对延迟降低 63%', conf: 0.95, page: 1, bbox: { left: 288, top: 386, width: 235, height: 50 } }
+              title: { value: 'LayoutGround: Block-Anchored Citation Alignment for Zero-Hallucination Document Extraction', conf: 0.99, page: 1, blockIds: ['B1'], bboxes: [{ page: 1, left: 40, top: 54, width: 480, height: 50 }] },
+              authors: { value: 'L. Chen, M. Patel, K. Sato (OpenDoc Research Lab)', conf: 0.98, page: 1, blockIds: ['B2'], bboxes: [{ page: 1, left: 108, top: 108, width: 344, height: 22 }] },
+              method: {
+                value: 'LayoutGround（确定性 Block-ID B1..Bn 分配 + source_block_ids 精确坐标反查）',
+                conf: 0.96, page: 1, blockIds: ['B4', 'B5'],
+                bboxes: [
+                  { page: 1, left: 36, top: 266, width: 236, height: 76 },
+                  { page: 1, left: 36, top: 348, width: 236, height: 78 }
+                ]
+              },
+              dataset: { value: 'DocVQA-Struct, FinTabNet, RealInvoice-2K', conf: 0.98, page: 2, blockIds: ['B7'], bboxes: [{ page: 2, left: 36, top: 76, width: 488, height: 58 }] },
+              key_result: {
+                value: '溯源准确率 94.6%，核对延迟降低 63%',
+                aiValue: '溯源准确率 94.6%，核对延迟降低 63%',
+                conf: 0.76, page: 2, blockIds: ['B8', 'B9'],
+                warning: '数字 94.6% 置信度偏低（76%），请核对第 2 页主表原文是否为 96.4%！',
+                bboxes: [
+                  { page: 2, left: 36, top: 262, width: 488, height: 32 },
+                  { page: 2, left: 36, top: 308, width: 488, height: 60 }
+                ]
+              }
             }
           },
           {
             id: 'pap-2',
             filename: 'arXiv_2609_CompactTable.pdf',
-            engineTime: '0.19s',
+            engineTime: { pymupdf: '0.19s', docling: '0.96s' },
+            pages: 2,
             verified: true,
             raw: {
               tag: 'ARXIV:2609.04412V1 [CS.CV] · EMNLP 2026',
@@ -598,181 +1158,608 @@
               authors: 'Y. Wang, S. Miller — FastParse Collective',
               abstract: 'Enterprise teams often deploy document pipelines on CPU-only machines due to strict privacy rules. CompactTable distills table-cell transformers into a 42MB ONNX model capable of parsing dense multi-page financial statements in real time.',
               col1Title: '1. Proposed Method',
-              col1Text: 'CompactTable combines hybrid rule-based ruling-line detection with a pruned 4-layer cross-attention cell merger, executing entirely offline via ONNX Runtime with zero GPU requirements.',
-              col2Title: '2. Experiments & Results',
-              col2Text: 'Tested on PubTabNet and ChinaFin-500, CompactTable reaches 94.1% TEDS score at 38 pages/sec on a standard Apple M3 CPU, enabling instant interactive UI previews.',
-              metrics: 'Benchmark: PubTabNet, ChinaFin-500 | TEDS: 94.1% | Speed: 38 pages/sec (CPU)'
+              col1Text: 'CompactTable combines hybrid rule-based ruling-line detection with a pruned 4-layer cross-attention cell merger.',
+              col1Text2: 'The entire pipeline executes offline via ONNX Runtime INT8 quantization with zero GPU requirements and <220MB RAM footprint.',
+              col2Title: '2. Deployment Simplicity',
+              col2Text: 'Packaged as a pure Python wheel without heavy CUDA toolkits, enabling sub-second startup on standard laptops.',
+              p2SecTitle: '3. Experimental Setup & Benchmarks',
+              p2Benchmarks: 'Evaluated on PubTabNet (scientific tables) and ChinaFin-500 (dense Chinese annual financial disclosures) using an Apple M3 CPU.',
+              p2TableRows: [
+                ['Heavy Transformer (FP32)', '94.6%', '2.4 pg/s', '1.4 GB'],
+                ['Rule-Only Heuristic', '81.3%', '64 pg/s', '4 MB'],
+                ['CompactTable (42MB ONNX)', '94.1%', '38 pg/s', '42 MB']
+              ],
+              p2Conclusion: 'Key Finding: CompactTable achieves 94.1% TEDS accuracy at 38 pages/sec on CPU-only hardware, unlocking instant local UI previews.'
             },
+            blocks: [
+              { id: 'B1', page: 1, bbox: { left: 40, top: 54, width: 480, height: 50 } },
+              { id: 'B2', page: 1, bbox: { left: 120, top: 108, width: 320, height: 22 } },
+              { id: 'B4', page: 1, bbox: { left: 36, top: 266, width: 236, height: 76 } },
+              { id: 'B5', page: 1, bbox: { left: 36, top: 348, width: 236, height: 78 } },
+              { id: 'B7', page: 2, bbox: { left: 36, top: 76, width: 488, height: 56 } },
+              { id: 'B8', page: 2, bbox: { left: 36, top: 262, width: 488, height: 32 } }
+            ],
             fields: {
-              title:      { value: 'CompactTable: Fast Local Table Structure Recovery for CPU-Only Workflows', conf: 0.99, page: 1, bbox: { left: 42, top: 58, width: 476, height: 50 } },
-              authors:    { value: 'Y. Wang, S. Miller (FastParse Collective)', conf: 0.98, page: 1, bbox: { left: 130, top: 112, width: 300, height: 22 } },
-              method:     { value: 'CompactTable（42MB 蒸馏 ONNX 纯 CPU 表格结构恢复）', conf: 0.97, page: 1, bbox: { left: 38, top: 274, width: 235, height: 118 } },
-              dataset:    { value: 'PubTabNet, ChinaFin-500', conf: 0.99, page: 1, bbox: { left: 288, top: 274, width: 235, height: 58 } },
-              key_result: { value: 'TEDS 达到 94.1%，纯 CPU 速度 38 页/秒', conf: 0.97, page: 1, bbox: { left: 288, top: 386, width: 235, height: 50 } }
+              title: { value: 'CompactTable: Fast Local Table Structure Recovery for CPU-Only Workflows', conf: 0.99, page: 1, blockIds: ['B1'], bboxes: [{ page: 1, left: 40, top: 54, width: 480, height: 50 }] },
+              authors: { value: 'Y. Wang, S. Miller (FastParse Collective)', conf: 0.98, page: 1, blockIds: ['B2'], bboxes: [{ page: 1, left: 120, top: 108, width: 320, height: 22 }] },
+              method: {
+                value: 'CompactTable（规则线检测 + 4 层交叉注意力 + 42MB ONNX INT8 纯 CPU 推理）',
+                conf: 0.97, page: 1, blockIds: ['B4', 'B5'],
+                bboxes: [
+                  { page: 1, left: 36, top: 266, width: 236, height: 76 },
+                  { page: 1, left: 36, top: 348, width: 236, height: 78 }
+                ]
+              },
+              dataset: { value: 'PubTabNet, ChinaFin-500', conf: 0.99, page: 2, blockIds: ['B7'], bboxes: [{ page: 2, left: 36, top: 76, width: 488, height: 56 }] },
+              key_result: { value: 'TEDS 94.1%，纯 CPU 速度 38 页/秒（42MB 模型）', conf: 0.97, page: 2, blockIds: ['B8'], bboxes: [{ page: 2, left: 36, top: 262, width: 488, height: 32 }] }
+            }
+          }
+        ]
+      },
+
+      resume: {
+        label: '个人简历',
+        schema: [
+          { key: 'candidate_name', label: '候选人姓名', type: 'String', desc: '简历顶部主姓名' },
+          { key: 'target_role', label: '应聘岗位', type: 'String', desc: '求职意向或目标职位' },
+          { key: 'years_exp', label: '工作年限', type: 'String', desc: '总全职研发/业务年限' },
+          { key: 'education', label: '最高学历 / 院校', type: 'String', desc: '学校、专业与学位' },
+          { key: 'core_skills', label: '核心技术栈', type: 'List', desc: '主要编程语言与框架' },
+          { key: 'highlight_project', label: '代表项目成果（第 2 页）', type: 'String', desc: '最核心的项目量化业务结果' },
+          { key: 'expected_salary', label: '期望薪资', type: 'String', desc: '候选人标注的期望月薪/年包（可选）' }
+        ],
+        docs: [
+          {
+            id: 'res-1',
+            filename: '简历_林知行_AI应用工程师.pdf',
+            engineTime: { pymupdf: '0.13s', docling: '0.74s' },
+            pages: 2,
+            verified: false,
+            raw: {
+              name: '林知行',
+              role: '高级 AI 应用工程师 / 全栈研发',
+              contact: '手机：138-****-4920 · 邮箱：lin.zx@example.com · 杭州',
+              summary: '2021.07 – 2026.12（累计 5 年全职经验），专注企业级 RAG 文档理解、Agent 工作流与前后端全栈工程落地。',
+              education: '浙江大学 · 计算机科学与技术 · 硕士（2018.09 – 2021.06）',
+              company1: '云帆数科（2023.04 – 至今）· 高级 AI 研发工程师：主导财务票据与合同解析平台建设。',
+              company2: '青藤互联（2021.07 – 2023.03）· 全栈工程师：负责 React 表格编辑器与 Python 微服务。',
+              skills: ['Python / FastAPI', 'React / TypeScript', 'PyMuPDF / Docling', 'vLLM / Ollama', 'PostgreSQL'],
+              salary: '期望薪资：35K–42K · 15薪',
+              p2ProjectTitle: '核心项目一：本地隐私文档抽取与溯源审校台（2024.06 – 2026.08）',
+              p2ProjectDesc: '针对政企客户“文档不出内网”需求，设计确定性文本块锚定协议，结合 Qwen2.5-14B 本地推理，支撑每日 12,000+ 份合同与发票自动结构化入库。',
+              p2Impact: '量化成果：将人工复核耗时从平均 4.5 分钟/份降至 48 秒/份（效率提升 82%），关键金额字段错漏率下降至 0.12%。'
+            },
+            blocks: [
+              { id: 'B1', page: 1, bbox: { left: 36, top: 34, width: 150, height: 34 } },
+              { id: 'B2', page: 1, bbox: { left: 36, top: 68, width: 240, height: 22 } },
+              { id: 'B3', page: 1, bbox: { left: 36, top: 138, width: 488, height: 50 } },
+              { id: 'B4', page: 1, bbox: { left: 36, top: 226, width: 488, height: 42 } },
+              { id: 'B5', page: 1, bbox: { left: 36, top: 424, width: 488, height: 52 } },
+              { id: 'B6', page: 1, bbox: { left: 36, top: 488, width: 220, height: 24 } },
+              { id: 'B7', page: 2, bbox: { left: 36, top: 214, width: 488, height: 56 } }
+            ],
+            fields: {
+              candidate_name: { value: '林知行', conf: 0.99, page: 1, blockIds: ['B1'], bboxes: [{ page: 1, left: 36, top: 34, width: 150, height: 34 }] },
+              target_role: { value: '高级 AI 应用工程师 / 全栈研发', conf: 0.98, page: 1, blockIds: ['B2'], bboxes: [{ page: 1, left: 36, top: 68, width: 240, height: 22 }] },
+              years_exp: {
+                value: '4 年', aiValue: '4 年', conf: 0.74, page: 1, blockIds: ['B3'],
+                warning: 'AI 计算年限置信度偏低（74%），左侧原文写明 2021.07–2026.12 累计 5 年，请复核！',
+                bboxes: [{ page: 1, left: 36, top: 138, width: 488, height: 50 }]
+              },
+              education: { value: '浙江大学 · 计算机科学与技术（硕士）', conf: 0.99, page: 1, blockIds: ['B4'], bboxes: [{ page: 1, left: 36, top: 226, width: 488, height: 42 }] },
+              core_skills: { value: 'Python/FastAPI, React/TypeScript, PyMuPDF/Docling, vLLM/Ollama, PostgreSQL', conf: 0.97, page: 1, blockIds: ['B5'], bboxes: [{ page: 1, left: 36, top: 424, width: 488, height: 52 }] },
+              highlight_project: { value: '本地文档抽取平台将人工复核提效 82%（4.5分→48秒），错漏率降至 0.12%', conf: 0.96, page: 2, blockIds: ['B7'], bboxes: [{ page: 2, left: 36, top: 214, width: 488, height: 56 }] },
+              expected_salary: { value: '35K–42K · 15薪', conf: 0.95, page: 1, blockIds: ['B6'], bboxes: [{ page: 1, left: 36, top: 488, width: 220, height: 24 }] }
+            }
+          },
+          {
+            id: 'res-2',
+            filename: '简历_苏明月_数据产品经理.pdf',
+            engineTime: { pymupdf: '0.12s', docling: '0.71s' },
+            pages: 2,
+            verified: true,
+            raw: {
+              name: '苏明月',
+              role: 'AI 数据产品经理（B端 / 金融风控）',
+              contact: '手机：139-****-8812 · 邮箱：su.my@example.com · 上海',
+              summary: '6 年 B 端数据中台与智能文档审校产品经验，熟悉财务共享中心、法务合规与大模型评测体系建设。',
+              education: '复旦大学 · 信息管理与信息系统 · 本科（2016.09 – 2020.06）',
+              company1: '华信金融科技（2022.05 – 至今）· 高级数据产品经理：负责财报抽取与智能对账工作台。',
+              company2: '星图数据（2020.07 – 2022.04）· 产品经理：负责 BI 报表导出与权限体系。',
+              skills: ['PRD / 原型设计', 'SQL / Python', 'LLM 评测集构建', '财务与风控业务'],
+              salary: '',
+              p2ProjectTitle: '核心项目一：多文档财报对比抽取工作台 0→1 落地',
+              p2ProjectDesc: '梳理 18 套行业通用字段 Schema 模板，引入低置信度黄标预警与键盘快速过审流，显著降低业务团队学习门槛。',
+              p2Impact: '量化成果：上线 3 个月服务 240+ 投研分析师，月均处理财报 PDF 超 38,000 份，内部 NPS 达 74 分。'
+            },
+            blocks: [
+              { id: 'B1', page: 1, bbox: { left: 36, top: 34, width: 150, height: 34 } },
+              { id: 'B2', page: 1, bbox: { left: 36, top: 68, width: 260, height: 22 } },
+              { id: 'B3', page: 1, bbox: { left: 36, top: 138, width: 488, height: 50 } },
+              { id: 'B4', page: 1, bbox: { left: 36, top: 226, width: 488, height: 42 } },
+              { id: 'B5', page: 1, bbox: { left: 36, top: 424, width: 488, height: 52 } },
+              { id: 'B7', page: 2, bbox: { left: 36, top: 214, width: 488, height: 56 } }
+            ],
+            fields: {
+              candidate_name: { value: '苏明月', conf: 0.99, page: 1, blockIds: ['B1'], bboxes: [{ page: 1, left: 36, top: 34, width: 150, height: 34 }] },
+              target_role: { value: 'AI 数据产品经理（B端 / 金融风控）', conf: 0.98, page: 1, blockIds: ['B2'], bboxes: [{ page: 1, left: 36, top: 68, width: 260, height: 22 }] },
+              years_exp: { value: '6 年', conf: 0.98, page: 1, blockIds: ['B3'], bboxes: [{ page: 1, left: 36, top: 138, width: 488, height: 50 }] },
+              education: { value: '复旦大学 · 信息管理与信息系统（本科）', conf: 0.99, page: 1, blockIds: ['B4'], bboxes: [{ page: 1, left: 36, top: 226, width: 488, height: 42 }] },
+              core_skills: { value: 'PRD/原型设计, SQL/Python, LLM 评测集构建, 财务与风控业务', conf: 0.96, page: 1, blockIds: ['B5'], bboxes: [{ page: 1, left: 36, top: 424, width: 488, height: 52 }] },
+              highlight_project: { value: '财报抽取工作台服务 240+ 分析师，月处理 38,000+ PDF，NPS 达 74', conf: 0.97, page: 2, blockIds: ['B7'], bboxes: [{ page: 2, left: 36, top: 214, width: 488, height: 56 }] },
+              expected_salary: { value: '', notFound: true, conf: 0, page: null, blockIds: [], bboxes: [] }
             }
           }
         ]
       }
     };
 
-    // App State
-    let state = {
+    /* =========================================================================
+       Application State
+       ========================================================================= */
+    const state = {
       template: 'invoice',
       viewMode: 'form', // 'form' | 'grid'
       activeDocId: 'inv-1',
       activeFieldKey: 'total_amount',
-      zoom: 1.0
+      currentPage: 1,
+      zoom: 1.0,
+      engine: 'pymupdf',
+      sidebarCollapsed: false,
+      focusOnlyBbox: false,
+      showBlocks: false,
+      filterWarningsOnly: false,
+      editingGridCell: null, // { docId, fieldKey }
+      exportFormat: 'xlsx',
+      modelConfig: { provider: 'Ollama', baseUrl: 'http://localhost:11434/v1', model: 'qwen2.5:14b', concurrency: 4, apiKey: '' },
+      draftSchema: []
     };
 
-    function getCurrentDataset() { return DATASETS[state.template]; }
-    function getCurrentDoc() {
-      const ds = getCurrentDataset();
+    function getDS() { return DATASETS[state.template]; }
+    function getDoc() {
+      const ds = getDS();
       return ds.docs.find(d => d.id === state.activeDocId) || ds.docs[0];
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function renderFilenameHtml(name) {
+      const dot = name.lastIndexOf('.');
+      if (dot <= 0) return `<span class="filename" title="${escapeHtml(name)}"><span>${escapeHtml(name)}</span></span>`;
+      const base = name.slice(0, dot);
+      const ext = name.slice(dot);
+      return `<span class="filename" title="${escapeHtml(name)}"><span>${escapeHtml(base)}</span>${escapeHtml(ext)}</span>`;
+    }
+
+    function formatNormCoords(bbox) {
+      if (!bbox) return '无坐标';
+      const x0 = (bbox.left / 560).toFixed(2);
+      const y0 = (bbox.top / 740).toFixed(2);
+      const x1 = ((bbox.left + bbox.width) / 560).toFixed(2);
+      const y1 = ((bbox.top + bbox.height) / 740).toFixed(2);
+      return `[${x0}, ${y0}, ${x1}, ${y1}]`;
     }
 
     function showToast(msg) {
       const el = document.getElementById('toast');
       el.textContent = msg;
       el.classList.add('show');
-      clearTimeout(el._timer);
-      el._timer = setTimeout(() => el.classList.remove('show'), 2400);
+      clearTimeout(el._t);
+      el._t = setTimeout(() => el.classList.remove('show'), 2500);
+    }
+
+    /* =========================================================================
+       Navigation, Layout & Theme Controls
+       ========================================================================= */
+    function toggleTheme() {
+      const root = document.documentElement;
+      const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      root.setAttribute('data-theme', next);
+      document.getElementById('theme-btn').textContent = next === 'dark' ? '☀' : '☾';
+      showToast(next === 'dark' ? '已切换至深色专业模式' : '已切换至浅色护眼模式');
+    }
+
+    function toggleSidebar(force) {
+      state.sidebarCollapsed = typeof force === 'boolean' ? force : !state.sidebarCollapsed;
+      document.getElementById('sidebar').classList.toggle('collapsed', state.sidebarCollapsed);
+      document.getElementById('sidebar-expand-btn').style.display = state.sidebarCollapsed ? 'grid' : 'none';
     }
 
     function switchTemplate(tpl) {
       state.template = tpl;
-      const ds = DATASETS[tpl];
-      state.activeDocId = ds.docs[0].id;
-      state.activeFieldKey = ds.schema[ds.schema.length - 1].key;
-      document.getElementById('tpl-invoice').classList.toggle('active', tpl === 'invoice');
-      document.getElementById('tpl-paper').classList.toggle('active', tpl === 'paper');
+      const ds = getDS();
+      state.activeDocId = ds.docs[0]?.id || null;
+      const warnKey = ds.schema.find(s => ds.docs[0]?.fields[s.key]?.warning)?.key;
+      state.activeFieldKey = warnKey || ds.schema[0]?.key || null;
+      state.currentPage = 1;
+      state.filterWarningsOnly = false;
+      state.editingGridCell = null;
       renderAll();
-      showToast(`已切换至「${ds.label}」演示模板`);
+      scrollToActiveBbox();
+      showToast(`已切换至「${ds.label}」模板（${ds.docs.length} 份文档）`);
     }
 
     function switchView(mode) {
       state.viewMode = mode;
+      state.editingGridCell = null;
       document.getElementById('view-form').classList.toggle('active', mode === 'form');
+      document.getElementById('view-form').setAttribute('aria-selected', String(mode === 'form'));
       document.getElementById('view-grid').classList.toggle('active', mode === 'grid');
+      document.getElementById('view-grid').setAttribute('aria-selected', String(mode === 'grid'));
       renderRightPane();
     }
 
+    function switchEngine(eng) {
+      state.engine = eng;
+      const doc = getDoc();
+      if (!doc) return;
+      document.querySelectorAll('.pdf-paper').forEach(p => p.classList.add('scanning'));
+      showToast(eng === 'docling' ? '🔬 切换至 Docling 引擎（扫描件与复杂表格增强）...' : '⚡ 切换至 PyMuPDF 极速本地解析...');
+      setTimeout(() => {
+        document.querySelectorAll('.pdf-paper').forEach(p => p.classList.remove('scanning'));
+        document.getElementById('engine-time').textContent = doc.engineTime[state.engine];
+        showToast(`✅ ${eng === 'docling' ? 'Docling' : 'PyMuPDF'} 解析完成（耗时 ${doc.engineTime[state.engine]}）`);
+      }, 650);
+    }
+
+    function toggleFocusOnly() {
+      state.focusOnlyBbox = !state.focusOnlyBbox;
+      document.getElementById('btn-focus-only').classList.toggle('active', state.focusOnlyBbox);
+      document.querySelectorAll('.pdf-paper').forEach(p => p.classList.toggle('focus-only', state.focusOnlyBbox));
+    }
+
+    function toggleBlockMode() {
+      state.showBlocks = !state.showBlocks;
+      document.getElementById('btn-block-mode').classList.toggle('active', state.showBlocks);
+      document.querySelectorAll('.pdf-paper').forEach(p => p.classList.toggle('show-blocks', state.showBlocks));
+      if (state.showBlocks) showToast('🧬 已开启 Block-ID 透视：紫色框为确定性解析文本块 (B1..Bn)');
+    }
+
+    function changeZoom(delta) {
+      setZoom(Math.min(1.45, Math.max(0.65, +(state.zoom + delta).toFixed(2))));
+    }
+
+    function setZoom(z) {
+      state.zoom = z;
+      document.getElementById('zoom-label').textContent = `${Math.round(state.zoom * 100)}%`;
+      document.querySelectorAll('.pdf-page-sizer').forEach(sizer => {
+        sizer.style.width = `${Math.round(560 * state.zoom)}px`;
+        sizer.style.height = `${Math.round(740 * state.zoom)}px`;
+      });
+      document.querySelectorAll('.pdf-paper').forEach(paper => {
+        paper.style.transform = `scale(${state.zoom})`;
+      });
+    }
+
+    function fitPdfWidth() {
+      const vp = document.getElementById('pdf-viewport');
+      const avail = Math.max(320, vp.clientWidth - 52);
+      const target = Math.min(1.3, Math.max(0.65, +(avail / 560).toFixed(2)));
+      setZoom(target);
+      showToast(`已自动适应视口宽度（${Math.round(target * 100)}%）`);
+    }
+
+    function jumpPage(delta) {
+      const doc = getDoc();
+      if (!doc) return;
+      const next = Math.min(doc.pages, Math.max(1, state.currentPage + delta));
+      scrollToPage(next);
+    }
+
+    function scrollToPage(pageNum) {
+      state.currentPage = pageNum;
+      updatePageControls();
+      const pageEl = document.querySelector(`.pdf-page-sizer[data-page="${pageNum}"]`);
+      if (pageEl) pageEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    function updatePageControls() {
+      const doc = getDoc();
+      const total = doc ? doc.pages : 1;
+      document.getElementById('page-indicator').textContent = `${state.currentPage}/${total}`;
+      document.getElementById('page-prev').disabled = state.currentPage <= 1;
+      document.getElementById('page-next').disabled = state.currentPage >= total;
+    }
+
+    /* =========================================================================
+       Selection, Bidirectional Grounding & Verification Actions
+       ========================================================================= */
     function selectDoc(docId, fieldKey) {
+      const changedDoc = state.activeDocId !== docId;
       state.activeDocId = docId;
       if (fieldKey) state.activeFieldKey = fieldKey;
-      renderAll();
+      state.editingGridCell = null;
+      if (changedDoc) {
+        const doc = getDoc();
+        const f = doc?.fields[state.activeFieldKey];
+        state.currentPage = f?.page || 1;
+        renderAll();
+      } else {
+        renderPdfBboxes();
+        renderRightPane();
+      }
       scrollToActiveBbox();
     }
 
     function selectField(fieldKey, fromBbox = false) {
       state.activeFieldKey = fieldKey;
+      const doc = getDoc();
+      const f = doc?.fields[fieldKey];
+      if (f?.page) {
+        state.currentPage = f.page;
+        updatePageControls();
+      }
       renderPdfBboxes();
-      renderRightPane();
-      if (!fromBbox) scrollToActiveBbox();
-    }
+      updateActiveCardStyles();
+      updateCiteFooter();
 
-    function changeZoom(delta) {
-      state.zoom = Math.min(1.4, Math.max(0.7, +(state.zoom + delta).toFixed(1)));
-      document.getElementById('zoom-label').textContent = `${Math.round(state.zoom * 100)}%`;
-      document.getElementById('pdf-paper-wrap').style.transform = `scale(${state.zoom})`;
+      if (fromBbox) {
+        if (state.viewMode === 'form') {
+          const card = document.querySelector(`.field-card[data-key="${fieldKey}"]`);
+          if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        } else {
+          const cell = document.querySelector(`.data-grid td[data-doc="${doc.id}"][data-key="${fieldKey}"]`);
+          if (cell) cell.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
+        }
+      } else {
+        scrollToActiveBbox();
+      }
     }
 
     function scrollToActiveBbox() {
       requestAnimationFrame(() => {
         const activeEl = document.querySelector('.bbox-rect.active');
         if (activeEl) {
+          const pageAttr = Number(activeEl.dataset.page || 1);
+          state.currentPage = pageAttr;
+          updatePageControls();
           activeEl.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
         }
       });
     }
 
-    function updateFieldValue(docId, fieldKey, newVal) {
-      const ds = getCurrentDataset();
+    /* In-place field update (No full DOM teardown -> preserves input focus!) */
+    function updateFieldValue(docId, fieldKey, newVal, fromGrid = false) {
+      const ds = getDS();
       const doc = ds.docs.find(d => d.id === docId);
       if (!doc) return;
       const f = doc.fields[fieldKey];
+      if (!f) return;
+
+      if (f.aiValue === undefined) f.aiValue = f.value;
       f.value = newVal;
-      f.edited = true;
-      if (f.warning && newVal.trim() === '12,880.00') {
+      f.notFound = newVal.trim() === '';
+      f.edited = (newVal !== f.aiValue);
+
+      const expectedFix = (doc.id === 'inv-1' && fieldKey === 'total_amount' && newVal.trim() === '12,880.00')
+        || (doc.id === 'pap-1' && fieldKey === 'key_result' && newVal.includes('96.4%'))
+        || (doc.id === 'res-1' && fieldKey === 'years_exp' && newVal.includes('5'));
+
+      if (f.warning && expectedFix) {
         delete f.warning;
         f.conf = 1.0;
-        showToast('✅ 已修正为与原 PDF 一致的正确金额！');
-        renderAll();
+        showToast('✅ 已修正为与原 PDF 一致的准确数值！');
+      }
+
+      renderSidebar();
+      renderPdfBboxes();
+      updateStatusHeader();
+      if (fromGrid) {
+        renderRightPane();
       } else {
-        renderSidebar();
-        renderPdfBboxes();
+        syncSingleCardMeta(doc, fieldKey);
       }
     }
 
-    function toggleVerified() {
-      const doc = getCurrentDoc();
-      doc.verified = !doc.verified;
+    function confirmWarningField(docId, fieldKey) {
+      const doc = getDS().docs.find(d => d.id === docId);
+      const f = doc?.fields[fieldKey];
+      if (!f) return;
+      delete f.warning;
+      f.conf = 1.0;
+      f.confirmed = true;
       renderAll();
-      showToast(doc.verified ? `✓ 已标记「${doc.filename}」核对完成` : '已取消核对标记');
+      showToast('✓ 已人工确认该字段提取无误');
     }
 
-    function simulateReExtract() {
-      const paper = document.getElementById('pdf-paper');
-      paper.classList.add('scanning');
-      showToast('✨ 正在调用本地解析器 + AI 提取结构化字段与坐标...');
-      setTimeout(() => {
-        paper.classList.remove('scanning');
+    function restoreAiValue(docId, fieldKey) {
+      const doc = getDS().docs.find(d => d.id === docId);
+      const f = doc?.fields[fieldKey];
+      if (!f || f.aiValue === undefined) return;
+      f.value = f.aiValue;
+      f.edited = false;
+      f.notFound = f.value.trim() === '';
+      renderAll();
+      showToast('↺ 已恢复 AI 原始提取值');
+    }
+
+    function toggleVerified() {
+      const doc = getDoc();
+      if (!doc) return;
+      doc.verified = !doc.verified;
+      renderSidebar();
+      updateStatusHeader();
+      showToast(doc.verified ? `✓ 已标记「${doc.filename}」核对完成` : '已取消已核对标记');
+    }
+
+    function approveAndNext() {
+      const ds = getDS();
+      const doc = getDoc();
+      if (!doc) return;
+      doc.verified = true;
+      const idx = ds.docs.findIndex(d => d.id === doc.id);
+      const nextUnverified = ds.docs.find((d, i) => i > idx && !d.verified)
+        || ds.docs.find(d => !d.verified);
+
+      if (nextUnverified) {
+        const nextWarnKey = ds.schema.find(s => nextUnverified.fields[s.key]?.warning)?.key || ds.schema[0]?.key;
+        state.activeDocId = nextUnverified.id;
+        state.activeFieldKey = nextWarnKey;
         renderAll();
         scrollToActiveBbox();
-        showToast('✅ 提取完成！已精准绑定 100% 溯源坐标框');
-      }, 1150);
+        showToast(`✓ 已通过，自动切换至下一份：${nextUnverified.filename}`);
+      } else {
+        renderAll();
+        showToast('🎉 当前模板全部文档已核对完成，可直接导出！');
+      }
     }
 
-    function openSchemaModal() {
-      const ds = getCurrentDataset();
-      const body = document.getElementById('schema-modal-body');
-      body.innerHTML = ds.schema.map(col => `
-        <div class="schema-row">
-          <strong>${col.label} <span style="color:var(--text-muted);font-family:var(--font-mono);font-size:11px;">(${col.key})</span></strong>
-          <span class="pill pill-info" style="justify-self:start;">${col.type}</span>
-          <span style="color:var(--text-secondary);">${col.desc}</span>
-        </div>
-      `).join('');
-      document.getElementById('schema-dialog').showModal();
+    function jumpNextWarning() {
+      const ds = getDS();
+      const doc = getDoc();
+      if (!doc) return;
+      const warnKeys = ds.schema.map(s => s.key).filter(k => doc.fields[k]?.warning);
+      if (warnKeys.length > 0) {
+        const curIdx = warnKeys.indexOf(state.activeFieldKey);
+        const nextKey = warnKeys[(curIdx + 1) % warnKeys.length];
+        selectField(nextKey);
+        const card = document.querySelector(`.field-card[data-key="${nextKey}"] input`);
+        if (card) card.focus();
+      } else {
+        const otherDoc = ds.docs.find(d => d.id !== doc.id && Object.values(d.fields).some(f => f.warning));
+        if (otherDoc) {
+          const k = ds.schema.find(s => otherDoc.fields[s.key]?.warning)?.key;
+          selectDoc(otherDoc.id, k);
+          showToast(`已跳转到含待复核项的文档：${otherDoc.filename}`);
+        } else {
+          showToast('🎉 当前所有低置信度告警均已处理完成！');
+        }
+      }
     }
 
-    function exportCSV() {
-      const ds = getCurrentDataset();
-      const headers = ['文档名', '核对状态', ...ds.schema.map(s => s.label)];
-      const rows = ds.docs.map(doc => [
-        doc.filename,
-        doc.verified ? '已核对' : '待复核',
-        ...ds.schema.map(s => `"${String(doc.fields[s.key]?.value ?? '').replace(/"/g, '""')}"`)
-      ]);
-      const csv = '\uFEFF' + [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
-      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `citegrid_${state.template}_export.csv`;
-      a.click();
-      URL.revokeObjectURL(url);
-      showToast(`⬇️ 已导出 ${ds.docs.length} 条结构化记录（可直接用 Excel 打开）`);
+    function toggleFilterWarnings() {
+      state.filterWarningsOnly = !state.filterWarningsOnly;
+      renderRightPane();
     }
 
+    /* =========================================================================
+       Upload, Delete & Simulated Extraction
+       ========================================================================= */
+    function handleFileUpload(files) {
+      if (!files || !files.length) return;
+      const ds = getDS();
+      let lastAddedId = null;
+
+      Array.from(files).forEach((file, i) => {
+        const cleanName = file.name.endsWith('.pdf') ? file.name : `${file.name}.pdf`;
+        const templateDoc = ds.docs[0];
+        const cloned = JSON.parse(JSON.stringify(templateDoc));
+        const newId = `upload-${Date.now()}-${i}`;
+        cloned.id = newId;
+        cloned.filename = cleanName;
+        cloned.verified = false;
+        cloned.status = 'extracting';
+        ds.docs.push(cloned);
+        lastAddedId = newId;
+      });
+
+      document.getElementById('file-input').value = '';
+      if (lastAddedId) {
+        state.activeDocId = lastAddedId;
+        renderAll();
+        updateTemplateOptionCounts();
+        showToast(`📄 已导入 ${files.length} 份 PDF，正在本地解析并提取字段...`);
+        setTimeout(() => {
+          ds.docs.forEach(d => { if (d.status === 'extracting') delete d.status; });
+          renderAll();
+          scrollToActiveBbox();
+          showToast('✅ 导入文档解析与坐标溯源完成！');
+        }, 950);
+      }
+    }
+
+    function removeDoc(docId, e) {
+      e.stopPropagation();
+      const ds = getDS();
+      if (ds.docs.length <= 1) {
+        showToast('至少保留 1 份示例文档以便演示');
+        return;
+      }
+      ds.docs = ds.docs.filter(d => d.id !== docId);
+      if (state.activeDocId === docId) state.activeDocId = ds.docs[0].id;
+      updateTemplateOptionCounts();
+      renderAll();
+      showToast('已从队列移除文档');
+    }
+
+    function updateTemplateOptionCounts() {
+      const sel = document.getElementById('template-select');
+      sel.options[0].textContent = `🧾 电子发票模板 (${DATASETS.invoice.docs.length} 份)`;
+      sel.options[1].textContent = `📄 学术论文模板 (${DATASETS.paper.docs.length} 份 · 跨页)`;
+      sel.options[2].textContent = `👤 个人简历模板 (${DATASETS.resume.docs.length} 份 · 跨页)`;
+    }
+
+    function simulateSingleExtract() {
+      const doc = getDoc();
+      if (!doc) return;
+      doc.status = 'extracting';
+      renderSidebar();
+      document.querySelectorAll('.pdf-paper').forEach(p => p.classList.add('scanning'));
+      showToast(`✨ 正在使用 ${state.modelConfig.provider} (${state.modelConfig.model}) 提取当前文档...`);
+      setTimeout(() => {
+        delete doc.status;
+        document.querySelectorAll('.pdf-paper').forEach(p => p.classList.remove('scanning'));
+        renderAll();
+        scrollToActiveBbox();
+        showToast('✅ 当前文档提取完成，坐标已精准对齐');
+      }, 1050);
+    }
+
+    function simulateBatchExtract() {
+      const ds = getDS();
+      ds.docs.forEach(d => { d.status = 'parsing'; });
+      renderSidebar();
+      document.querySelectorAll('.pdf-paper').forEach(p => p.classList.add('scanning'));
+      showToast(`🚀 启动 ${state.modelConfig.concurrency} 路并发：解析并提取全部 ${ds.docs.length} 份文档...`);
+
+      ds.docs.forEach((d, idx) => {
+        setTimeout(() => {
+          d.status = 'extracting';
+          renderSidebar();
+        }, 350 + idx * 220);
+
+        setTimeout(() => {
+          delete d.status;
+          renderSidebar();
+          if (idx === ds.docs.length - 1) {
+            document.querySelectorAll('.pdf-paper').forEach(p => p.classList.remove('scanning'));
+            renderAll();
+            showToast(`✅ 批量提取完成！共处理 ${ds.docs.length} 份文档`);
+          }
+        }, 950 + idx * 340);
+      });
+    }
+
+    /* =========================================================================
+       Rendering: Sidebar, Multi-Page PDF, BBoxes, Right Form & Summary Grid
+       ========================================================================= */
     function renderSidebar() {
-      const ds = getCurrentDataset();
+      const ds = getDS();
       const list = document.getElementById('doc-list');
       document.getElementById('doc-count').textContent = `${ds.docs.length} 份`;
 
       let verifiedCount = 0;
       list.innerHTML = ds.docs.map(doc => {
         if (doc.verified) verifiedCount++;
-        const hasWarn = Object.values(doc.fields).some(f => f.warning);
-        const pill = doc.verified
-          ? `<span class="pill pill-ok">✓ 已核对</span>`
-          : hasWarn
-            ? `<span class="pill pill-warn">⚠ 需复核</span>`
-            : `<span class="pill pill-info">待核对</span>`;
+        const warnCount = Object.values(doc.fields).filter(f => f?.warning).length;
+        let pill = `<span class="pill pill-info">待核对</span>`;
+        if (doc.status === 'parsing') pill = `<span class="pill pill-violet">解析中…</span>`;
+        else if (doc.status === 'extracting') pill = `<span class="pill pill-info">提取中…</span>`;
+        else if (doc.verified) pill = `<span class="pill pill-ok">✓ 已核对</span>`;
+        else if (warnCount > 0) pill = `<span class="pill pill-warn">⚠ ${warnCount} 项复核</span>`;
+
         return `
           <div class="doc-item ${doc.id === state.activeDocId ? 'active' : ''}" onclick="selectDoc('${doc.id}')">
-            <div class="doc-name">${doc.filename}</div>
+            <div class="doc-item-top">
+              <div class="doc-name">${renderFilenameHtml(doc.filename)}</div>
+              <button class="doc-del" onclick="removeDoc('${doc.id}', event)" title="移除文档" aria-label="移除 ${escapeHtml(doc.filename)}">✕</button>
+            </div>
             <div class="doc-meta">
-              <span>${ds.schema.length} 字段</span>
+              <span>${doc.pages} 页 · ${ds.schema.length} 字段</span>
               ${pill}
             </div>
           </div>
@@ -780,225 +1767,519 @@
       }).join('');
 
       document.getElementById('progress-text').textContent = `${verifiedCount} / ${ds.docs.length}`;
-      document.getElementById('progress-fill').style.width = `${Math.round((verifiedCount / ds.docs.length) * 100)}%`;
+      const pct = ds.docs.length ? Math.round((verifiedCount / ds.docs.length) * 100) : 0;
+      document.getElementById('progress-fill').style.width = `${pct}%`;
     }
 
-    function renderPdfDocument() {
-      const doc = getCurrentDoc();
-      document.getElementById('pdf-filename').textContent = doc.filename;
-      document.getElementById('engine-tag').textContent = `PyMuPDF · ${doc.engineTime}`;
-      const container = document.getElementById('pdf-content');
-
+    function buildPageContentHtml(doc, pageNum) {
+      const r = doc.raw;
       if (state.template === 'invoice') {
-        const r = doc.raw;
-        container.innerHTML = `
+        return `
           <div class="inv-header">
-            <div>
-              <div class="inv-title">${r.title}</div>
-              <div class="inv-sub">国家税务总局全国统一发票监制（演示模拟件）</div>
+            <div data-block-id="B1">
+              <div class="inv-title">${escapeHtml(r.title)}</div>
+              <div class="inv-sub">国家税务总局全国统一发票监制（本地解析演示件）</div>
             </div>
             <div style="text-align:right; font-size:11.5px; line-height:1.9;">
-              <div>发票号码：<strong style="font-family:var(--font-mono);">${r.no}</strong></div>
-              <div>开票日期：<strong style="font-family:var(--font-mono);">${r.date}</strong></div>
+              <div data-block-id="B2">发票号码：<strong style="font-family:var(--font-mono);">${escapeHtml(r.no)}</strong></div>
+              <div data-block-id="B3">开票日期：<strong style="font-family:var(--font-mono);">${escapeHtml(r.date)}</strong></div>
             </div>
           </div>
-
           <div class="inv-grid">
             <div class="inv-box">
               <div class="inv-box-label">购买方信息 BUYER</div>
-              <div class="inv-row"><span>名称：</span><strong>${r.buyer}</strong></div>
-              <div class="inv-row"><span>税号：</span><span style="font-family:var(--font-mono);font-size:10.5px;">${r.buyerTax}</span></div>
+              <div class="inv-row" data-block-id="B4"><span>名称：</span><strong>${escapeHtml(r.buyer)}</strong></div>
+              <div class="inv-row"><span>税号：</span><span style="font-family:var(--font-mono);font-size:10.5px;">${escapeHtml(r.buyerTax)}</span></div>
             </div>
             <div class="inv-box">
               <div class="inv-box-label">销售方信息 SELLER</div>
-              <div class="inv-row"><span>名称：</span><strong>${r.seller}</strong></div>
-              <div class="inv-row"><span>税号：</span><span style="font-family:var(--font-mono);font-size:10.5px;">${r.sellerTax}</span></div>
+              <div class="inv-row" data-block-id="B5"><span>名称：</span><strong>${escapeHtml(r.seller)}</strong></div>
+              <div class="inv-row"><span>税号：</span><span style="font-family:var(--font-mono);font-size:10.5px;">${escapeHtml(r.sellerTax)}</span></div>
             </div>
           </div>
-
           <table class="inv-table">
-            <thead>
-              <tr><th>项目名称</th><th>数量</th><th>不含税金额</th><th>税额 (6%)</th></tr>
-            </thead>
+            <thead><tr><th>项目名称</th><th>数量</th><th>不含税金额</th><th>税额 (6%)</th></tr></thead>
             <tbody>
               <tr>
-                <td><strong>${r.item}</strong></td>
-                <td>${r.qty}</td>
-                <td style="font-family:var(--font-mono);">${r.net}</td>
-                <td style="font-family:var(--font-mono);">${r.tax}</td>
+                <td data-block-id="B6"><strong>${escapeHtml(r.item)}</strong></td>
+                <td>${escapeHtml(r.qty)}</td>
+                <td style="font-family:var(--font-mono);">${escapeHtml(r.net)}</td>
+                <td style="font-family:var(--font-mono);">${escapeHtml(r.tax)}</td>
               </tr>
             </tbody>
           </table>
-
           <div class="inv-total-bar">
             <div>
-              <div style="font-size:11px; color:#64748b;">价税合计（小写）TOTAL AMOUNT</div>
-              <div style="font-size:12px; color:#334155; margin-top:2px;">币种：人民币 CNY</div>
+              <div style="font-size:10.5px; color:#64748b;">价税合计（小写）TOTAL AMOUNT</div>
+              <div style="font-size:11.5px; color:#334155; margin-top:2px;">币种：人民币 CNY</div>
             </div>
-            <div class="inv-total-amount">${r.total}</div>
+            <div class="inv-total-amount" data-block-id="B7">${escapeHtml(r.total)}</div>
           </div>
-
           <div style="margin-top:24px; display:flex; justify-content:space-between; align-items:center;">
-            <div style="font-size:11.5px; color:#475569; max-width:340px; line-height:1.6;">
-              <strong>备注：</strong>${r.remark}
+            <div data-block-id="B8" style="font-size:11.5px; color:#475569; max-width:340px; line-height:1.6;">
+              <strong>备注：</strong>${escapeHtml(r.remark)}
             </div>
             <div class="inv-stamp">发票专用章<br/>DEMO SEAL</div>
           </div>
-
-          <div class="inv-footer">
-            <span>开票人：系统自动开票</span>
-            <span>第 1 页 / 共 1 页</span>
-          </div>
+          <div class="doc-page-footer"><span>开票人：系统自动开票</span><span>第 1 页 / 共 1 页</span></div>
         `;
-      } else {
-        const r = doc.raw;
-        container.innerHTML = `
-          <div class="paper-tag">${r.tag}</div>
-          <div class="paper-h1">${r.title}</div>
-          <div class="paper-authors">${r.authors}</div>
-          <div class="paper-abstract"><strong>Abstract.</strong> ${r.abstract}</div>
-          <div class="paper-cols">
-            <div>
-              <h3>${r.col1Title}</h3>
-              <p>${r.col1Text}</p>
+      }
+
+      if (state.template === 'paper') {
+        if (pageNum === 1) {
+          return `
+            <div class="paper-tag">${escapeHtml(r.tag)}</div>
+            <div class="paper-h1" data-block-id="B1">${escapeHtml(r.title)}</div>
+            <div class="paper-authors" data-block-id="B2">${escapeHtml(r.authors)}</div>
+            <div class="paper-abstract" data-block-id="B3"><strong>Abstract.</strong> ${escapeHtml(r.abstract)}</div>
+            <div class="paper-cols">
+              <div>
+                <h3>${escapeHtml(r.col1Title)}</h3>
+                <p data-block-id="B4" style="margin-bottom:10px;">${escapeHtml(r.col1Text)}</p>
+                <p data-block-id="B5">${escapeHtml(r.col1Text2)}</p>
+              </div>
+              <div>
+                <h3>${escapeHtml(r.col2Title)}</h3>
+                <p data-block-id="B6">${escapeHtml(r.col2Text)}</p>
+              </div>
             </div>
-            <div>
-              <h3>${r.col2Title}</h3>
-              <p>${r.col2Text}</p>
-              <div class="paper-metrics">${r.metrics}</div>
-            </div>
+            <div class="doc-page-footer"><span>CiteGrid Academic Demo</span><span>Page 1 of 2</span></div>
+          `;
+        }
+        return `
+          <div class="paper-tag">${escapeHtml(r.tag)} · CONTINUED</div>
+          <div class="paper-sec">
+            <h3>${escapeHtml(r.p2SecTitle)}</h3>
+            <p data-block-id="B7">${escapeHtml(r.p2Benchmarks)}</p>
           </div>
-          <div class="inv-footer" style="margin-top:80px;">
-            <span>CiteGrid Academic Demo PDF</span>
-            <span>Page 1 of 1</span>
+          <div style="font-size:11px; font-weight:700; color:#0f172a; margin-bottom:4px;">Table 1: Quantitative Grounding & Efficiency Comparison</div>
+          <table class="paper-table">
+            <thead><tr><th>Method</th><th>Alignment / TEDS</th><th>Latency / Speed</th><th>Exact BBox</th></tr></thead>
+            <tbody>
+              ${r.p2TableRows.map((row, idx) => `
+                <tr ${idx === r.p2TableRows.length - 1 ? 'data-block-id="B8" style="font-weight:700; background:#f0f9ff;"' : ''}>
+                  ${row.map(cell => `<td>${escapeHtml(cell)}</td>`).join('')}
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+          <div class="paper-highlight-box" data-block-id="B9"><strong>${escapeHtml(r.p2Conclusion)}</strong></div>
+          <div class="doc-page-footer"><span>CiteGrid Academic Demo</span><span>Page 2 of 2</span></div>
+        `;
+      }
+
+      /* Resume Template (2 pages) */
+      if (pageNum === 1) {
+        return `
+          <div class="res-head">
+            <div>
+              <div class="res-name" data-block-id="B1" style="display:inline-block;">${escapeHtml(r.name)}</div>
+              <div class="res-role" data-block-id="B2">${escapeHtml(r.role)}</div>
+            </div>
+            <div class="res-contact">${escapeHtml(r.contact)}</div>
+          </div>
+          <div class="res-sec-title">个人概述与年限</div>
+          <div class="res-card" data-block-id="B3">${escapeHtml(r.summary)}</div>
+          <div class="res-sec-title">教育背景</div>
+          <div class="res-card" data-block-id="B4"><strong>${escapeHtml(r.education)}</strong></div>
+          <div class="res-sec-title">工作经历</div>
+          <div class="res-card">${escapeHtml(r.company1)}<br/><br/>${escapeHtml(r.company2)}</div>
+          <div class="res-sec-title">核心技能栈</div>
+          <div class="res-card" data-block-id="B5">
+            <div class="res-skills">${r.skills.map(s => `<span class="res-skill-chip">${escapeHtml(s)}</span>`).join('')}</div>
+          </div>
+          ${r.salary ? `<div data-block-id="B6" style="display:inline-block; margin-top:12px; font-size:12px; font-weight:700; color:#0369a1;">${escapeHtml(r.salary)}</div>` : ''}
+          <div class="doc-page-footer"><span>候选人简历（脱敏演示）</span><span>第 1 页 / 共 2 页</span></div>
+        `;
+      }
+      return `
+        <div class="res-head" style="padding-bottom:8px;">
+          <div style="font-size:15px; font-weight:800; color:#0f172a;">${escapeHtml(r.name)} · 核心代表项目</div>
+          <div style="font-size:11px; color:#64748b;">Page 2 / 2</div>
+        </div>
+        <div class="res-sec-title">代表项目经历与量化成果</div>
+        <div class="res-card">
+          <div style="font-weight:800; color:#0f172a; margin-bottom:6px;">${escapeHtml(r.p2ProjectTitle)}</div>
+          <p style="margin-bottom:10px;">${escapeHtml(r.p2ProjectDesc)}</p>
+        </div>
+        <div class="paper-highlight-box" data-block-id="B7">
+          <strong>${escapeHtml(r.p2Impact)}</strong>
+        </div>
+        <div class="doc-page-footer"><span>候选人简历（脱敏演示）</span><span>第 2 页 / 共 2 页</span></div>
+      `;
+    }
+
+    function syncDomMeasuredBlocks(doc) {
+      const measuredMap = {};
+      const scale = state.zoom || 1;
+
+      document.querySelectorAll('.pdf-paper[data-page]').forEach(paper => {
+        const pageNum = Number(paper.dataset.page);
+        const paperRect = paper.getBoundingClientRect();
+        const blockLayer = paper.querySelector('.block-layer');
+        let rawBlocksHtml = '';
+
+        paper.querySelectorAll('[data-block-id]').forEach(el => {
+          const id = el.dataset.blockId;
+          const r = el.getBoundingClientRect();
+          const box = {
+            page: pageNum,
+            left: Math.max(4, Math.round((r.left - paperRect.left) / scale) - 3),
+            top: Math.max(4, Math.round((r.top - paperRect.top) / scale) - 2),
+            width: Math.round(r.width / scale) + 6,
+            height: Math.round(r.height / scale) + 4
+          };
+          measuredMap[id] = box;
+          rawBlocksHtml += `
+            <div class="raw-block" style="left:${box.left}px; top:${box.top}px; width:${box.width}px; height:${box.height}px;">
+              <span class="raw-block-id">${id}</span>
+            </div>
+          `;
+        });
+
+        if (blockLayer) blockLayer.innerHTML = rawBlocksHtml;
+      });
+
+      /* Resolve every field's bbox dynamically from source_block_ids (mirrors real backend grounding) */
+      Object.values(doc.fields).forEach(f => {
+        if (!f || !f.blockIds || !f.blockIds.length) return;
+        const resolved = f.blockIds.map(id => measuredMap[id]).filter(Boolean);
+        if (resolved.length) {
+          f.bboxes = resolved;
+          f.page = resolved[0].page;
+        }
+      });
+    }
+
+    function renderPdfDocument() {
+      const doc = getDoc();
+      if (!doc) return;
+      document.getElementById('pdf-filename').innerHTML = renderFilenameHtml(doc.filename);
+      document.getElementById('engine-time').textContent = doc.engineTime[state.engine];
+      updatePageControls();
+
+      const viewport = document.getElementById('pdf-viewport');
+      let html = '';
+      for (let p = 1; p <= doc.pages; p++) {
+        html += `
+          <div class="pdf-page-sizer" data-page="${p}" style="width:${Math.round(560 * state.zoom)}px; height:${Math.round(740 * state.zoom)}px;">
+            <div class="pdf-page-label">PAGE ${p} / ${doc.pages}</div>
+            <div class="pdf-paper ${state.focusOnlyBbox ? 'focus-only' : ''} ${state.showBlocks ? 'show-blocks' : ''}" data-page="${p}" style="transform:scale(${state.zoom});">
+              <div class="scan-line"></div>
+              <div class="pdf-paper-content-clip">${buildPageContentHtml(doc, p)}</div>
+              <div class="block-layer"></div>
+              <div class="bbox-layer" data-page="${p}"></div>
+            </div>
           </div>
         `;
       }
+      viewport.innerHTML = html;
+      syncDomMeasuredBlocks(doc);
       renderPdfBboxes();
+      updateCiteFooter();
     }
 
     function renderPdfBboxes() {
-      const ds = getCurrentDataset();
-      const doc = getCurrentDoc();
-      const layer = document.getElementById('bbox-layer');
+      const ds = getDS();
+      const doc = getDoc();
+      if (!doc) return;
 
-      layer.innerHTML = ds.schema.map(col => {
-        const f = doc.fields[col.key];
-        if (!f || !f.bbox) return '';
-        const isActive = state.activeFieldKey === col.key;
-        const isWarn = Boolean(f.warning);
-        const pct = Math.round(f.conf * 100);
+      document.querySelectorAll('.bbox-layer').forEach(layer => {
+        const pageNum = Number(layer.dataset.page);
+        let boxesHtml = '';
+
+        ds.schema.forEach(col => {
+          const f = doc.fields[col.key];
+          if (!f || !f.bboxes || !f.bboxes.length) return;
+          const isActive = state.activeFieldKey === col.key;
+          const isWarn = Boolean(f.warning);
+          const pct = Math.round((f.conf || 0) * 100);
+          const blockLabel = f.blockIds?.length ? ` · ${f.blockIds.join(',')}` : '';
+
+          f.bboxes.forEach((box, idx) => {
+            if (box.page !== pageNum) return;
+            const flipBottom = box.top < 32 ? 'tag-bottom' : '';
+            const suffix = f.bboxes.length > 1 ? ` (${idx + 1}/${f.bboxes.length})` : '';
+            boxesHtml += `
+              <div
+                class="bbox-rect ${isActive ? 'active' : ''} ${isWarn ? 'warn-box' : ''} ${flipBottom}"
+                data-page="${pageNum}"
+                data-key="${col.key}"
+                style="left:${box.left}px; top:${box.top}px; width:${box.width}px; height:${box.height}px;"
+                onclick="selectField('${col.key}', true)"
+                title="点击定位右侧字段：${escapeHtml(col.label)} ${formatNormCoords(box)}"
+              >
+                <div class="bbox-tag">${escapeHtml(col.label)}${suffix}${blockLabel} · ${pct}%</div>
+              </div>
+            `;
+          });
+        });
+        layer.innerHTML = boxesHtml;
+      });
+    }
+
+    function updateStatusHeader() {
+      const doc = getDoc();
+      if (!doc) return;
+      const warnCount = Object.values(doc.fields).filter(f => f?.warning).length;
+      const pill = document.getElementById('active-status-pill');
+      if (doc.verified) {
+        pill.className = 'pill pill-ok';
+        pill.textContent = '✓ 已核对';
+      } else if (warnCount > 0) {
+        pill.className = 'pill pill-warn';
+        pill.textContent = `⚠ ${warnCount} 项待复核`;
+      } else {
+        pill.className = 'pill pill-info';
+        pill.textContent = '等待核对确认';
+      }
+
+      document.getElementById('verify-toggle-btn').textContent = doc.verified ? '↺ 取消核对' : '标记已核对';
+      updateCiteFooter();
+    }
+
+    function updateCiteFooter() {
+      const doc = getDoc();
+      const f = doc?.fields[state.activeFieldKey];
+      const el = document.getElementById('cite-status');
+      if (!f || f.notFound || !f.bboxes?.length) {
+        el.textContent = '当前字段：文档中未找到引用坐标';
+        return;
+      }
+      const bIds = f.blockIds?.length ? f.blockIds.join(', ') : 'BBox';
+      el.textContent = `溯源：P.${f.page} · ${bIds} · ${formatNormCoords(f.bboxes[0])}`;
+    }
+
+    function updateActiveCardStyles() {
+      document.querySelectorAll('.field-card').forEach(c => {
+        c.classList.toggle('active', c.dataset.key === state.activeFieldKey);
+      });
+      document.querySelectorAll('.data-grid td[data-key]').forEach(td => {
+        td.classList.toggle('active-cell', td.dataset.doc === state.activeDocId && td.dataset.key === state.activeFieldKey);
+      });
+    }
+
+    function buildConfBadge(f) {
+      if (f.notFound) return `<span class="pill pill-muted">未找到</span>`;
+      if (f.warning) return `<span class="pill pill-warn">${Math.round(f.conf * 100)}% 需复核</span>`;
+      if (f.edited) return `<span class="pill pill-ok">已人工修正</span>`;
+      if (f.confirmed) return `<span class="pill pill-ok">✓ 人工确认</span>`;
+      return `<span class="pill pill-ok">${Math.round((f.conf || 0.95) * 100)}%</span>`;
+    }
+
+    function syncSingleCardMeta(doc, fieldKey) {
+      const card = document.querySelector(`.field-card[data-key="${fieldKey}"]`);
+      if (!card) return;
+      const f = doc.fields[fieldKey];
+      card.classList.toggle('needs-review', Boolean(f.warning));
+      card.classList.toggle('not-found', Boolean(f.notFound));
+      const inputEl = card.querySelector('.field-input');
+      if (inputEl) inputEl.classList.toggle('is-empty', Boolean(f.notFound));
+      const badgeSlot = card.querySelector('.conf-slot');
+      if (badgeSlot) badgeSlot.innerHTML = buildConfBadge(f);
+      const metaSlot = card.querySelector('.meta-slot');
+      if (metaSlot) metaSlot.innerHTML = buildFieldMetaHtml(doc.id, fieldKey, f);
+    }
+
+    function buildFieldMetaHtml(docId, key, f) {
+      if (f.warning) {
         return `
-          <div
-            class="bbox-rect ${isActive ? 'active' : ''} ${isWarn ? 'warn-box' : ''}"
-            style="left:${f.bbox.left}px; top:${f.bbox.top}px; width:${f.bbox.width}px; height:${f.bbox.height}px;"
-            onclick="selectField('${col.key}', true)"
-            title="点击定位右侧字段：${col.label}"
-          >
-            <div class="bbox-tag">${col.label} · ${pct}%</div>
+          <div class="field-meta-row">
+            <span class="field-warn-text">⚠ ${escapeHtml(f.warning)}</span>
+            <button type="button" class="inline-action ok" onclick="event.stopPropagation(); confirmWarningField('${docId}', '${key}')">✓ 确认无误</button>
           </div>
         `;
-      }).join('');
+      }
+      if (f.edited && f.aiValue !== undefined) {
+        return `
+          <div class="field-meta-row">
+            <span class="field-audit-text">AI 原值：${escapeHtml(f.aiValue || '(空)')}</span>
+            <button type="button" class="inline-action" onclick="event.stopPropagation(); restoreAiValue('${docId}', '${key}')">↺ 还原 AI 值</button>
+          </div>
+        `;
+      }
+      return '';
     }
 
     function renderRightPane() {
-      const ds = getCurrentDataset();
-      const doc = getCurrentDoc();
+      const ds = getDS();
+      const doc = getDoc();
+      if (!doc) return;
+      updateStatusHeader();
+
+      const subBar = document.getElementById('sub-bar');
       const body = document.getElementById('data-body');
-      const warnCount = Object.values(doc.fields).filter(f => f.warning).length;
-
-      const statusPill = document.getElementById('active-status-pill');
-      if (doc.verified) {
-        statusPill.className = 'pill pill-ok';
-        statusPill.textContent = '✓ 已人工核对';
-      } else if (warnCount > 0) {
-        statusPill.className = 'pill pill-warn';
-        statusPill.textContent = `⚠ ${warnCount} 项低置信度待复核`;
-      } else {
-        statusPill.className = 'pill pill-info';
-        statusPill.textContent = '等待核对确认';
-      }
-
-      const verifyBtn = document.getElementById('verify-btn');
-      verifyBtn.textContent = doc.verified ? '↺ 取消已核对状态' : '✓ 标记当前文档已核对';
+      const warnCount = Object.values(doc.fields).filter(f => f?.warning).length;
 
       if (state.viewMode === 'form') {
-        document.getElementById('right-pane-title').textContent = `单文档校对 · ${doc.filename}`;
-        const tipHtml = warnCount > 0
-          ? `<div class="tip-banner" style="background:var(--warn-soft); border-color:rgba(251,191,36,0.35); color:#fde68a;">
+        subBar.innerHTML = `
+          <div style="display:flex; align-items:center; gap:6px;">
+            <button class="btn btn-sm btn-toggle ${state.filterWarningsOnly ? 'active' : ''}" onclick="toggleFilterWarnings()">
+              ⚠ 仅看待复核 (${warnCount})
+            </button>
+            <button class="btn btn-sm" onclick="jumpNextWarning()">定位下一待复核</button>
+          </div>
+          <span style="font-size:11px; color:var(--text-muted);"><kbd>↑</kbd><kbd>↓</kbd> 切字段 · 点左侧框同步定位</span>
+        `;
+
+        const visibleFields = ds.schema.filter(col => !state.filterWarningsOnly || doc.fields[col.key]?.warning);
+
+        const bannerHtml = warnCount > 0
+          ? `<div class="tip-banner warn">
                <span>⚠️</span>
-               <div><strong>体验互动：</strong>下方「价税合计」AI 疑似把 <code style="font-family:var(--font-mono)">12,880.00</code> 误识为 <code style="font-family:var(--font-mono)">12,800.00</code>。点击该字段看左侧红框原图，直接改成 <strong>12,880.00</strong> 试试！</div>
+               <div><strong>互动体验：</strong>当前文档存在低置信度预警项。点击黄标卡片自动滚动并高亮原图（支持跨页），直接修改数值或点「确认无误」即可消警。</div>
              </div>`
           : `<div class="tip-banner">
                <span>🎯</span>
-               <div>点击下方任意字段卡片，或直接点击左侧 PDF 上的虚线定位框，体验双向高亮溯源核对。</div>
+               <div>点击任意卡片或左侧 PDF 高亮框体验双向联动；开启上方「Block 透视」可查看 <code>B1..Bn</code> 底层解析锚点。</div>
              </div>`;
 
-        body.innerHTML = tipHtml + `<div class="field-list">` + ds.schema.map(col => {
-          const f = doc.fields[col.key];
+        if (!visibleFields.length) {
+          body.innerHTML = bannerHtml + `
+            <div style="padding:32px 16px; text-align:center; color:var(--text-secondary);">
+              当前文档没有待复核项，可以点击右下角「通过并下一份」继续审校。
+            </div>
+          `;
+          return;
+        }
+
+        body.innerHTML = bannerHtml + `<div class="field-list">` + visibleFields.map(col => {
+          const f = doc.fields[col.key] || { value: '', notFound: true, conf: 0, page: null, blockIds: [], bboxes: [] };
           const isActive = state.activeFieldKey === col.key;
-          const pct = Math.round(f.conf * 100);
-          const confPill = f.warning
-            ? `<span class="pill pill-warn">${pct}% 需复核</span>`
-            : f.edited
-              ? `<span class="pill pill-ok">已人工修正</span>`
-              : `<span class="pill pill-ok">${pct}%</span>`;
+          const isMulti = (f.bboxes?.length || 0) > 1;
+          const citeChip = f.notFound || !f.page
+            ? `<span class="cite-chip none">无原文出处</span>`
+            : `<span class="cite-chip ${isMulti ? 'multi' : ''}" title="归一化坐标：${formatNormCoords(f.bboxes[0])}">P.${f.page} · ${f.blockIds?.join(',') || 'BBox'}${isMulti ? ' (多块)' : ''}</span>`;
+
           return `
-            <div class="field-card ${isActive ? 'active' : ''} ${f.warning ? 'needs-review' : ''}" onclick="selectField('${col.key}')">
+            <div
+              class="field-card ${isActive ? 'active' : ''} ${f.warning ? 'needs-review' : ''} ${f.notFound ? 'not-found' : ''}"
+              data-key="${col.key}"
+              onclick="selectField('${col.key}')"
+            >
               <div class="field-top">
-                <span class="field-label">${col.label}</span>
+                <span class="field-label">${escapeHtml(col.label)} <span class="field-type">${col.type}</span></span>
                 <div class="field-badges">
-                  <span class="cite-chip">P.${f.page} · BBox</span>
-                  ${confPill}
+                  ${citeChip}
+                  <span class="conf-slot">${buildConfBadge(f)}</span>
                 </div>
               </div>
               <input
-                class="field-input"
+                class="field-input ${f.notFound ? 'is-empty' : ''}"
                 type="text"
-                value="${String(f.value).replace(/"/g, '&quot;')}"
+                value="${escapeHtml(f.value)}"
+                placeholder="${f.notFound ? '文档中未找到该字段，可手动补录...' : '请输入字段值'}"
                 onclick="event.stopPropagation(); selectField('${col.key}')"
+                onfocus="selectField('${col.key}')"
                 oninput="updateFieldValue('${doc.id}', '${col.key}', this.value)"
               />
-              ${f.warning ? `<div class="field-note"><span>⚠ ${f.warning}</span></div>` : ''}
+              <div class="meta-slot">${buildFieldMetaHtml(doc.id, col.key, f)}</div>
             </div>
           `;
         }).join('') + `</div>`;
       } else {
-        document.getElementById('right-pane-title').textContent = `多文档汇总表 (${ds.docs.length} 行 × ${ds.schema.length} 列)`;
+        /* Multi-Document Summary Grid */
+        subBar.innerHTML = `
+          <span style="font-size:11.5px; color:var(--text-secondary);">
+            单击单元格定位原图 · <strong>双击单元格</strong>就地编辑
+          </span>
+          <button class="btn btn-sm" onclick="toggleSidebar(true); setSplitRatio(58);">
+            ⤢ 收起队列看宽表
+          </button>
+        `;
+
         body.innerHTML = `
-          <div class="tip-banner">
-            <span>📊</span>
-            <div>点击表格中<strong>任意文档的任意单元格</strong>，左侧会自动切换对应 PDF 并高亮框选该单元格的原文出处。</div>
-          </div>
-          <div class="grid-wrap">
+          <div class="grid-wrap" tabindex="0" role="region" aria-label="多文档结构化汇总表">
             <table class="data-grid">
+              <caption>${escapeHtml(ds.label)}多文档提取汇总表</caption>
               <thead>
                 <tr>
-                  <th>文档</th>
-                  ${ds.schema.map(col => `<th>${col.label}</th>`).join('')}
+                  <th scope="col">文档（冻结列）</th>
+                  <th scope="col">状态</th>
+                  ${ds.schema.map(col => `<th scope="col">${escapeHtml(col.label)}</th>`).join('')}
                 </tr>
               </thead>
               <tbody>
-                ${ds.docs.map(d => `
-                  <tr>
-                    <td style="font-weight:600; color:var(--text-secondary);" onclick="selectDoc('${d.id}')">${d.filename.slice(0, 18)}…</td>
-                    ${ds.schema.map(col => {
-                      const f = d.fields[col.key];
-                      const isAct = d.id === state.activeDocId && col.key === state.activeFieldKey;
-                      return `
-                        <td
-                          class="${isAct ? 'active-cell' : ''} ${f.warning ? 'warn-cell' : ''}"
-                          onclick="selectDoc('${d.id}', '${col.key}')"
-                        >${f.warning ? '⚠ ' : ''}${f.value}</td>
-                      `;
-                    }).join('')}
-                  </tr>
-                `).join('')}
+                ${ds.docs.map(d => {
+                  const isRowAct = d.id === state.activeDocId;
+                  const rowWarn = Object.values(d.fields).some(f => f?.warning);
+                  const st = d.verified ? '<span class="pill pill-ok">✓</span>' : rowWarn ? '<span class="pill pill-warn">⚠</span>' : '<span class="pill pill-info">待</span>';
+                  return `
+                    <tr class="${isRowAct ? 'active-row' : ''}">
+                      <th scope="row" onclick="selectDoc('${d.id}')">${renderFilenameHtml(d.filename)}</th>
+                      <td onclick="selectDoc('${d.id}')" style="text-align:center;">${st}</td>
+                      ${ds.schema.map(col => {
+                        const f = d.fields[col.key] || { value: '', notFound: true };
+                        const isAct = d.id === state.activeDocId && col.key === state.activeFieldKey;
+                        const isEditing = state.editingGridCell && state.editingGridCell.docId === d.id && state.editingGridCell.fieldKey === col.key;
+
+                        if (isEditing) {
+                          return `
+                            <td class="active-cell" data-doc="${d.id}" data-key="${col.key}" onclick="event.stopPropagation()">
+                              <input
+                                id="grid-editor-input"
+                                class="grid-inline-input"
+                                type="text"
+                                value="${escapeHtml(f.value)}"
+                                onkeydown="handleGridEditKey(event, '${d.id}', '${col.key}', this.value)"
+                                onblur="commitGridEdit('${d.id}', '${col.key}', this.value)"
+                              />
+                            </td>
+                          `;
+                        }
+
+                        const cls = `${isAct ? 'active-cell' : ''} ${f.warning ? 'warn-cell' : ''} ${f.notFound ? 'empty-cell' : ''}`;
+                        const text = f.notFound ? '— 未找到' : `${f.warning ? '⚠ ' : ''}${f.edited ? '✎ ' : ''}${escapeHtml(f.value)}`;
+                        return `
+                          <td
+                            class="${cls}"
+                            data-doc="${d.id}"
+                            data-key="${col.key}"
+                            title="${escapeHtml(f.value || '未找到')}（双击编辑）"
+                            onclick="selectDoc('${d.id}', '${col.key}')"
+                            ondblclick="startGridEdit('${d.id}', '${col.key}')"
+                          >${text}</td>
+                        `;
+                      }).join('')}
+                    </tr>
+                  `;
+                }).join('')}
               </tbody>
             </table>
           </div>
         `;
+
+        if (state.editingGridCell) {
+          requestAnimationFrame(() => {
+            const inp = document.getElementById('grid-editor-input');
+            if (inp) { inp.focus(); inp.select(); }
+          });
+        }
       }
+    }
+
+    function startGridEdit(docId, fieldKey) {
+      state.activeDocId = docId;
+      state.activeFieldKey = fieldKey;
+      state.editingGridCell = { docId, fieldKey };
+      renderAll();
+    }
+
+    function handleGridEditKey(e, docId, fieldKey, val) {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        commitGridEdit(docId, fieldKey, val);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        state.editingGridCell = null;
+        renderRightPane();
+      }
+    }
+
+    function commitGridEdit(docId, fieldKey, val) {
+      if (!state.editingGridCell) return;
+      state.editingGridCell = null;
+      updateFieldValue(docId, fieldKey, val, true);
     }
 
     function renderAll() {
@@ -1007,7 +2288,312 @@
       renderRightPane();
     }
 
-    // Initialize
+    /* =========================================================================
+       Modals: Schema Editor, Model Config, Export & Local Run
+       ========================================================================= */
+    function openSchemaModal() {
+      state.draftSchema = JSON.parse(JSON.stringify(getDS().schema));
+      renderSchemaEditorList();
+      document.getElementById('schema-dialog').showModal();
+    }
+
+    function renderSchemaEditorList() {
+      const list = document.getElementById('schema-editor-list');
+      list.innerHTML = state.draftSchema.map((col, idx) => `
+        <div class="schema-edit-row">
+          <input class="modal-input" value="${escapeHtml(col.label)}" placeholder="字段中文名" oninput="state.draftSchema[${idx}].label=this.value" />
+          <select class="modal-input" onchange="state.draftSchema[${idx}].type=this.value">
+            ${['String', 'Number', 'Date', 'List'].map(t => `<option value="${t}" ${col.type === t ? 'selected' : ''}>${t}</option>`).join('')}
+          </select>
+          <input class="modal-input" value="${escapeHtml(col.desc)}" placeholder="给 AI 的提取说明" oninput="state.draftSchema[${idx}].desc=this.value" />
+          <button class="icon-btn" onclick="removeDraftSchemaRow(${idx})" title="删除字段" aria-label="删除字段">✕</button>
+        </div>
+      `).join('');
+    }
+
+    function addDraftSchemaRow() {
+      state.draftSchema.push({ key: `custom_${Date.now().toString().slice(-4)}`, label: '自定义新字段', type: 'String', desc: '请描述需要从 PDF 提取的内容' });
+      renderSchemaEditorList();
+    }
+
+    function removeDraftSchemaRow(idx) {
+      if (state.draftSchema.length <= 1) { showToast('Schema 至少保留 1 个字段'); return; }
+      state.draftSchema.splice(idx, 1);
+      renderSchemaEditorList();
+    }
+
+    function applySchemaChanges() {
+      const ds = getDS();
+      ds.schema = state.draftSchema.filter(s => s.label.trim()).map(s => ({ ...s, label: s.label.trim() }));
+      ds.docs.forEach(doc => {
+        ds.schema.forEach(col => {
+          if (!doc.fields[col.key]) {
+            doc.fields[col.key] = { value: '', notFound: true, conf: 0, page: null, blockIds: [], bboxes: [] };
+          }
+        });
+      });
+      if (!ds.schema.some(s => s.key === state.activeFieldKey)) state.activeFieldKey = ds.schema[0]?.key;
+      document.getElementById('schema-dialog').close();
+      renderAll();
+      showToast(`✅ Schema 已更新（当前共 ${ds.schema.length} 个字段），可点「重提」提取新字段`);
+    }
+
+    function openModelModal() {
+      document.getElementById('cfg-base-url').value = state.modelConfig.baseUrl;
+      document.getElementById('cfg-model-name').value = state.modelConfig.model;
+      document.getElementById('cfg-concurrency').value = state.modelConfig.concurrency;
+      document.getElementById('cfg-concurrency-val').textContent = state.modelConfig.concurrency;
+      document.getElementById('cfg-api-key').value = state.modelConfig.apiKey;
+      document.getElementById('model-dialog').showModal();
+    }
+
+    function applyModelPreset(preset) {
+      const map = {
+        ollama:   { provider: 'Ollama',   baseUrl: 'http://localhost:11434/v1', model: 'qwen2.5:14b' },
+        deepseek: { provider: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
+        openai:   { provider: 'OpenAI',   baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
+        gemini:   { provider: 'Gemini',   baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/', model: 'gemini-2.5-flash' }
+      };
+      const p = map[preset];
+      state.modelConfig.provider = p.provider;
+      document.getElementById('cfg-base-url').value = p.baseUrl;
+      document.getElementById('cfg-model-name').value = p.model;
+    }
+
+    function saveModelConfig() {
+      state.modelConfig.baseUrl = document.getElementById('cfg-base-url').value.trim();
+      state.modelConfig.model = document.getElementById('cfg-model-name').value.trim() || 'qwen2.5:14b';
+      state.modelConfig.concurrency = Number(document.getElementById('cfg-concurrency').value);
+      state.modelConfig.apiKey = document.getElementById('cfg-api-key').value;
+      document.getElementById('active-model-label').textContent = `${state.modelConfig.provider} · ${state.modelConfig.model}`;
+      document.getElementById('model-dialog').close();
+      showToast(`⚡ 已切换提取模型：${state.modelConfig.provider} · ${state.modelConfig.model}`);
+    }
+
+    function openExportModal() {
+      selectExportFormat(state.exportFormat);
+      updateExportSummary();
+      document.getElementById('export-dialog').showModal();
+    }
+
+    function selectExportFormat(fmt) {
+      state.exportFormat = fmt;
+      ['xlsx', 'csv', 'json'].forEach(f => {
+        document.getElementById(`exp-fmt-${f}`).classList.toggle('active', f === fmt);
+      });
+      updateExportSummary();
+    }
+
+    function updateExportSummary() {
+      const ds = getDS();
+      const verifiedOnly = document.getElementById('exp-verified-only').checked;
+      const includeCite = document.getElementById('exp-include-cite').checked;
+      const docs = verifiedOnly ? ds.docs.filter(d => d.verified) : ds.docs;
+      document.getElementById('export-preview-note').textContent =
+        `将导出 ${docs.length} 份文档 × ${ds.schema.length} 个字段${includeCite ? '（附带页码/Block-ID/置信度）' : ''}，格式：${state.exportFormat.toUpperCase()}。`;
+    }
+
+    function executeExport() {
+      const ds = getDS();
+      const verifiedOnly = document.getElementById('exp-verified-only').checked;
+      const includeCite = document.getElementById('exp-include-cite').checked;
+      const docs = verifiedOnly ? ds.docs.filter(d => d.verified) : ds.docs;
+      if (!docs.length) { showToast('当前没有符合筛选条件的文档可导出'); return; }
+
+      let content = '';
+      let mime = 'text/plain;charset=utf-8';
+      let ext = state.exportFormat;
+
+      if (state.exportFormat === 'json') {
+        const payload = docs.map(d => ({
+          filename: d.filename,
+          verified: d.verified,
+          fields: Object.fromEntries(ds.schema.map(s => {
+            const f = d.fields[s.key] || {};
+            return [s.key, includeCite ? { value: f.value || null, confidence: f.conf ?? 0, page: f.page, block_ids: f.blockIds || [], bboxes: f.bboxes || [] } : (f.value || null)];
+          }))
+        }));
+        content = JSON.stringify(payload, null, 2);
+        mime = 'application/json;charset=utf-8';
+      } else if (state.exportFormat === 'csv') {
+        const headers = ['文档名', '核对状态', ...ds.schema.flatMap(s => includeCite ? [s.label, `${s.label}_出处`] : [s.label])];
+        const rows = docs.map(d => [
+          d.filename,
+          d.verified ? '已核对' : '待复核',
+          ...ds.schema.flatMap(s => {
+            const f = d.fields[s.key] || {};
+            const val = `"${String(f.value ?? '').replace(/"/g, '""')}"`;
+            if (!includeCite) return [val];
+            const cite = f.page ? `"P.${f.page} ${f.blockIds?.join(',') || ''} (${Math.round((f.conf || 0) * 100)}%)"` : '"未找到"';
+            return [val, cite];
+          })
+        ]);
+        content = '\uFEFF' + [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
+        mime = 'text/csv;charset=utf-8';
+      } else {
+        /* Excel SpreadsheetML (.xls) - Opens natively in Excel/WPS with styled headers & warning highlights */
+        ext = 'xls';
+        const headers = ['文档名', '核对状态', ...ds.schema.flatMap(s => includeCite ? [s.label, `${s.label}_出处`] : [s.label])];
+        const headerXml = `<Row>${headers.map(h => `<Cell ss:StyleID="hdr"><Data ss:Type="String">${escapeHtml(h)}</Data></Cell>`).join('')}</Row>`;
+        const bodyXml = docs.map(d => {
+          const cells = [
+            `<Cell><Data ss:Type="String">${escapeHtml(d.filename)}</Data></Cell>`,
+            `<Cell><Data ss:Type="String">${d.verified ? '已核对' : '待复核'}</Data></Cell>`,
+            ...ds.schema.flatMap(s => {
+              const f = d.fields[s.key] || {};
+              const style = f.warning ? ' ss:StyleID="warn"' : '';
+              const c1 = `<Cell${style}><Data ss:Type="String">${escapeHtml(f.value || '')}</Data></Cell>`;
+              if (!includeCite) return [c1];
+              const cite = f.page ? `P.${f.page} ${f.blockIds?.join(',') || ''} (${Math.round((f.conf || 0) * 100)}%)` : '未找到';
+              return [c1, `<Cell><Data ss:Type="String">${escapeHtml(cite)}</Data></Cell>`];
+            })
+          ];
+          return `<Row>${cells.join('')}</Row>`;
+        }).join('');
+
+        content = `<?xml version="1.0" encoding="UTF-8"?>
+<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
+  <Styles>
+    <Style ss:ID="hdr"><Font ss:Bold="1"/><Interior ss:Color="#E2E8F0" ss:Pattern="Solid"/></Style>
+    <Style ss:ID="warn"><Interior ss:Color="#FEF3C7" ss:Pattern="Solid"/></Style>
+  </Styles>
+  <Worksheet ss:Name="CiteGrid"><Table>${headerXml}${bodyXml}</Table></Worksheet>
+</Workbook>`;
+        mime = 'application/vnd.ms-excel;charset=utf-8';
+      }
+
+      const blob = new Blob([content], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `citegrid_${state.template}_export.${ext}`;
+      a.click();
+      URL.revokeObjectURL(url);
+      document.getElementById('export-dialog').close();
+      showToast(`⬇️ 已导出 ${docs.length} 份文档（.${ext}）`);
+    }
+
+    function openLocalModal() {
+      document.getElementById('local-dialog').showModal();
+    }
+
+    function copyText(txt) {
+      if (navigator.clipboard) navigator.clipboard.writeText(txt);
+      showToast(`📋 已复制命令：${txt}`);
+    }
+
+    /* =========================================================================
+       Split Pane Drag Resizer, Drag-and-Drop, Keyboard Shortcuts & Dialog Fallback
+       ========================================================================= */
+    function setSplitRatio(pct) {
+      const clamped = Math.min(68, Math.max(30, pct));
+      document.documentElement.style.setProperty('--right-pane-ratio', `${clamped}%`);
+    }
+
+    (function initResizer() {
+      const resizer = document.getElementById('split-resizer');
+      const splitArea = document.getElementById('split-area');
+      let dragging = false;
+
+      resizer.addEventListener('pointerdown', (e) => {
+        dragging = true;
+        resizer.classList.add('dragging');
+        resizer.setPointerCapture(e.pointerId);
+      });
+      resizer.addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+        const rect = splitArea.getBoundingClientRect();
+        const rightWidth = rect.right - e.clientX;
+        const pct = (rightWidth / rect.width) * 100;
+        setSplitRatio(pct);
+      });
+      resizer.addEventListener('pointerup', () => {
+        dragging = false;
+        resizer.classList.remove('dragging');
+      });
+      resizer.addEventListener('dblclick', () => {
+        setSplitRatio(48);
+        showToast('已重置左右分栏比例');
+      });
+    })();
+
+    /* Window Drag & Drop PDF Import */
+    (function initDragDrop() {
+      const overlay = document.getElementById('drop-overlay');
+      let dragDepth = 0;
+      window.addEventListener('dragenter', (e) => {
+        e.preventDefault();
+        dragDepth++;
+        overlay.classList.add('visible');
+      });
+      window.addEventListener('dragover', (e) => { e.preventDefault(); });
+      window.addEventListener('dragleave', () => {
+        dragDepth--;
+        if (dragDepth <= 0) { dragDepth = 0; overlay.classList.remove('visible'); }
+      });
+      window.addEventListener('drop', (e) => {
+        e.preventDefault();
+        dragDepth = 0;
+        overlay.classList.remove('visible');
+        if (e.dataTransfer?.files?.length) handleFileUpload(e.dataTransfer.files);
+      });
+    })();
+
+    /* Keyboard Workflow: Arrow Up/Down to step fields, Cmd/Ctrl+Enter to Approve & Next */
+    window.addEventListener('keydown', (e) => {
+      if (document.querySelector('dialog[open]')) return;
+      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+        e.preventDefault();
+        approveAndNext();
+        return;
+      }
+      if (state.viewMode === 'form' && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+        const activeTag = document.activeElement?.tagName;
+        if (activeTag === 'SELECT') return;
+        const ds = getDS();
+        const keys = ds.schema.map(s => s.key);
+        const idx = keys.indexOf(state.activeFieldKey);
+        const nextIdx = e.key === 'ArrowDown' ? (idx + 1) % keys.length : (idx - 1 + keys.length) % keys.length;
+        e.preventDefault();
+        selectField(keys[nextIdx]);
+        const card = document.querySelector(`.field-card[data-key="${keys[nextIdx]}"]`);
+        if (card) card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+    });
+
+    /* Light-dismiss fallback for browsers without native <dialog closedby="any"> */
+    if (!('closedBy' in HTMLDialogElement.prototype)) {
+      const outside = (e, dialog) => {
+        const r = dialog.getBoundingClientRect();
+        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+      };
+      for (const dialog of document.querySelectorAll('dialog[closedby="any"]')) {
+        let pressedOutside = false;
+        dialog.addEventListener('pointerdown', (e) => { pressedOutside = outside(e, dialog); });
+        dialog.addEventListener('pointerup', (e) => { if (pressedOutside && outside(e, dialog)) dialog.close(); });
+      }
+    }
+
+    /* Update current page indicator on scroll */
+    document.getElementById('pdf-viewport').addEventListener('scroll', () => {
+      const vp = document.getElementById('pdf-viewport');
+      const pages = Array.from(vp.querySelectorAll('.pdf-page-sizer'));
+      if (pages.length <= 1) return;
+      const vpMid = vp.getBoundingClientRect().top + vp.clientHeight * 0.35;
+      for (const p of pages) {
+        const r = p.getBoundingClientRect();
+        if (r.top <= vpMid && r.bottom >= vpMid) {
+          const num = Number(p.dataset.page);
+          if (num !== state.currentPage) {
+            state.currentPage = num;
+            updatePageControls();
+          }
+          break;
+        }
+      }
+    });
+
+    /* Initialize */
     renderAll();
     setTimeout(scrollToActiveBbox, 120);
   </script>
