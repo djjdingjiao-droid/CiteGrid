@@ -3,7 +3,7 @@
 Open-source, local-first PDF extraction workbench — extract structured Excel/CSV/JSON from PDFs with visual bounding-box verification.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
-[![PyPI](https://img.shields.io/badge/PyPI-coming%20in%20v0.1.0-lightgrey.svg)](https://github.com/djjdingjiao-droid/CiteGrid)
+[![PyPI](https://img.shields.io/pypi/v/citegrid.svg)](https://pypi.org/project/citegrid/)
 [![Python >=3.10](https://img.shields.io/badge/Python-%3E%3D3.10-3776AB.svg)](https://github.com/djjdingjiao-droid/CiteGrid)
 [![GitHub Stars](https://img.shields.io/github/stars/djjdingjiao-droid/CiteGrid?style=social)](https://github.com/djjdingjiao-droid/CiteGrid)
 
@@ -26,11 +26,7 @@ Open-source, local-first PDF extraction workbench — extract structured Excel/C
 Requires Python >= 3.10 and [`uv`](https://docs.astral.sh/uv/).
 
 ```bash
-# Once v0.1.0 is published to PyPI:
 uvx citegrid
-
-# Or run directly from the GitHub repo / local checkout:
-uvx --from git+https://github.com/djjdingjiao-droid/CiteGrid citegrid
 ```
 
 CLI options:

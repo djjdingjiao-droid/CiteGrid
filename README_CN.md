@@ -3,7 +3,7 @@
 开源、本地优先的 PDF 结构化提取与「左图右表」高亮溯源校对台 —— 一键导出结构化 Excel / CSV / JSON。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
-[![PyPI](https://img.shields.io/badge/PyPI-coming%20in%20v0.1.0-lightgrey.svg)](https://github.com/djjdingjiao-droid/CiteGrid)
+[![PyPI](https://img.shields.io/pypi/v/citegrid.svg)](https://pypi.org/project/citegrid/)
 [![Python >=3.10](https://img.shields.io/badge/Python-%3E%3D3.10-3776AB.svg)](https://github.com/djjdingjiao-droid/CiteGrid)
 [![GitHub Stars](https://img.shields.io/github/stars/djjdingjiao-droid/CiteGrid?style=social)](https://github.com/djjdingjiao-droid/CiteGrid)
 
@@ -26,11 +26,7 @@
 环境要求：Python >= 3.10 与 [`uv`](https://docs.astral.sh/uv/)。
 
 ```bash
-# v0.1.0 发布至 PyPI 后可直接使用：
 uvx citegrid
-
-# 当前也可直接从 GitHub 仓库或本地源码目录启动：
-uvx --from git+https://github.com/djjdingjiao-droid/CiteGrid citegrid
 ```
 
 CLI 参数：
