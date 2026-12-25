@@ -19,16 +19,23 @@ from fastapi.staticfiles import StaticFiles
 
 from citegrid import __version__
 from citegrid.exporter import generate_export_file
-from citegrid.extractor import extract_document_fields
+from citegrid.extractor import extract_document_fields, test_llm_connection
 from citegrid.parser import ParsedPdfResult, parse_pdf
+from citegrid.schema_generator import generate_schema_draft
 from citegrid.schemas import (
+    Block,
     CiteGridError,
     DeleteDocumentResponse,
     ExportRequest,
     ExtractRequest,
     ExtractResponse,
+    GenerateSchemaRequest,
+    GenerateSchemaResponse,
     ParseResponse,
+    SessionDocumentsResponse,
     TemplatesResponse,
+    TestLLMRequest,
+    TestLLMResponse,
     get_builtin_templates,
 )
 
@@ -52,9 +59,13 @@ class DocumentStore:
 
     def __init__(self, temp_dir: Path | None = None) -> None:
         self._owns_dir = temp_dir is None
+        self.session_id = uuid.uuid4().hex
         self.temp_dir = temp_dir or Path(tempfile.mkdtemp(prefix="citegrid_docs_"))
         self.temp_dir.mkdir(parents=True, exist_ok=True)
         self._docs: dict[str, StoredDocument] = {}
+
+    def list_doc_ids(self) -> list[str]:
+        return [doc_id for doc_id, record in self._docs.items() if record.file_path.is_file()]
 
     def generate_doc_id(self) -> str:
         while True:
@@ -205,6 +216,30 @@ def create_app(static_dir: Path | None = None) -> FastAPI:
             blocks=parsed.blocks,
         )
 
+    @application.get("/api/documents", response_model=SessionDocumentsResponse)
+    async def list_documents(request: Request) -> SessionDocumentsResponse:
+        store = get_store(request)
+        return SessionDocumentsResponse(
+            session_id=store.session_id,
+            doc_ids=store.list_doc_ids(),
+        )
+
+    @application.get("/api/documents/{doc_id}", response_model=ParseResponse)
+    async def get_document(doc_id: str, request: Request) -> ParseResponse:
+        store = get_store(request)
+        record = store.get(doc_id)
+        parsed = record.parsed
+        return ParseResponse(
+            doc_id=record.doc_id,
+            filename=record.filename,
+            engine="pymupdf",
+            parse_ms=parsed.parse_ms,
+            page_count=parsed.page_count,
+            warnings=parsed.warnings,
+            pages=parsed.pages,
+            blocks=parsed.blocks,
+        )
+
     @application.get("/api/documents/{doc_id}/file")
     async def get_document_file(doc_id: str, request: Request) -> FileResponse:
         store = get_store(request)
@@ -225,6 +260,25 @@ def create_app(static_dir: Path | None = None) -> FastAPI:
     @application.get("/api/templates", response_model=TemplatesResponse)
     async def list_templates() -> TemplatesResponse:
         return TemplatesResponse(templates=get_builtin_templates())
+
+    @application.post("/api/test-llm", response_model=TestLLMResponse)
+    async def test_llm(payload: TestLLMRequest) -> TestLLMResponse:
+        return await test_llm_connection(llm_config=payload.llm_config)
+
+    @application.post("/api/schemas/generate", response_model=GenerateSchemaResponse)
+    async def generate_schema(
+        payload: GenerateSchemaRequest,
+        request: Request,
+    ) -> GenerateSchemaResponse:
+        blocks: list[Block] | None = None
+        if payload.doc_id is not None:
+            store = get_store(request)
+            record = store.get(payload.doc_id)
+            blocks = record.parsed.blocks
+        return await generate_schema_draft(
+            payload=payload,
+            blocks=blocks,
+        )
 
     @application.post("/api/extract", response_model=ExtractResponse)
     async def extract_document(payload: ExtractRequest, request: Request) -> ExtractResponse:

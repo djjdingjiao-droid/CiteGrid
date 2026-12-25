@@ -2,10 +2,14 @@ import type {
   ApiErrorBody,
   ExportRequest,
   ExtractResponse,
+  GenerateSchemaRequest,
+  GenerateSchemaResponse,
   LLMConfig,
   ParseResponse,
   SchemaField,
+  SessionDocumentsResponse,
   TemplatesResponse,
+  TestLLMResponse,
 } from "./types";
 
 export class ApiError extends Error {
@@ -47,6 +51,16 @@ export async function uploadDocument(file: File, signal?: AbortSignal): Promise<
   return (await res.json()) as ParseResponse;
 }
 
+export async function fetchSessionDocuments(signal?: AbortSignal): Promise<SessionDocumentsResponse> {
+  const res = await request("/api/documents", { method: "GET", signal });
+  return (await res.json()) as SessionDocumentsResponse;
+}
+
+export async function fetchDocument(docId: string, signal?: AbortSignal): Promise<ParseResponse> {
+  const res = await request(`/api/documents/${encodeURIComponent(docId)}`, { method: "GET", signal });
+  return (await res.json()) as ParseResponse;
+}
+
 export async function deleteDocument(docId: string): Promise<void> {
   await request(`/api/documents/${encodeURIComponent(docId)}`, { method: "DELETE" });
 }
@@ -58,6 +72,32 @@ export function documentFileUrl(docId: string): string {
 export async function fetchTemplates(signal?: AbortSignal): Promise<TemplatesResponse> {
   const res = await request("/api/templates", { method: "GET", signal });
   return (await res.json()) as TemplatesResponse;
+}
+
+export async function testLlmConnection(
+  llmConfig: LLMConfig,
+  signal?: AbortSignal,
+): Promise<TestLLMResponse> {
+  const res = await request("/api/test-llm", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ llm_config: llmConfig }),
+    signal,
+  });
+  return (await res.json()) as TestLLMResponse;
+}
+
+export async function generateSchema(
+  req: GenerateSchemaRequest,
+  signal?: AbortSignal,
+): Promise<GenerateSchemaResponse> {
+  const res = await request("/api/schemas/generate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(req),
+    signal,
+  });
+  return (await res.json()) as GenerateSchemaResponse;
 }
 
 export async function extractDocument(

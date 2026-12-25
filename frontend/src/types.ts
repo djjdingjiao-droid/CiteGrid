@@ -19,6 +19,8 @@ export interface TemplatePreset {
   name: string;
   name_en: string;
   schema: SchemaField[];
+  builtin?: boolean; // 内置模板为 true，用户自定义模板为 false
+  created_at?: string; // ISO 时间戳，仅自定义模板使用
 }
 
 export interface Block {
@@ -49,6 +51,7 @@ export interface FieldResult {
   needs_review: boolean; // 用户点“确认”后置 false
   warning: string | null;
   citations: Citation[];
+  schema_fingerprint?: string; // 提取时对应的字段定义指纹，用于 Stale 变更检测
 }
 
 export type DocStatus = "parsing" | "parsed" | "extracting" | "extracted" | "error";
@@ -56,6 +59,7 @@ export type DocStatus = "parsing" | "parsed" | "extracting" | "extracted" | "err
 export interface DocState {
   doc_id: string;
   filename: string;
+  template_id?: string;
   page_count: number;
   pages: { page: number; width: number; height: number }[];
   blocks: Block[];
@@ -78,6 +82,12 @@ export interface ParseResponse {
   blocks: Block[];
 }
 
+/** `GET /api/documents` 的响应（当前后端运行周期内的会话文档列表）。 */
+export interface SessionDocumentsResponse {
+  session_id: string;
+  doc_ids: string[];
+}
+
 /** `GET /api/templates` 的响应（§4.5 第 2 小节）。 */
 export interface TemplatesResponse {
   templates: TemplatePreset[];
@@ -88,6 +98,46 @@ export interface LLMConfig {
   base_url: string;
   model: string;
   api_key: string;
+}
+
+export type LLMProviderId = "ollama" | "deepseek" | "openai" | "gemini" | "custom";
+
+export interface LLMProfilesStore {
+  version: 1;
+  active_provider: LLMProviderId;
+  profiles: Partial<Record<LLMProviderId, LLMConfig>>;
+}
+
+export interface TestLLMResponse {
+  ok: boolean;
+  model: string;
+  latency_ms: number;
+}
+
+export interface GeneratedSchemaField {
+  key: string;
+  label: string;
+  type: FieldType;
+  desc: string;
+  sample_value: string | null;
+}
+
+export interface GenerateSchemaRequest {
+  doc_id?: string | null;
+  prompt?: string;
+  lang: Lang;
+  existing_keys?: string[];
+  max_fields?: number;
+  llm_config: LLMConfig;
+}
+
+export interface GenerateSchemaResponse {
+  suggested_name: string;
+  suggested_name_en: string;
+  model: string;
+  generate_ms: number;
+  warnings: Warning[];
+  fields: GeneratedSchemaField[];
 }
 
 /** 后端 `POST /api/extract` 返回的单字段结果（不含前端初始化的 original_value / edited）。 */

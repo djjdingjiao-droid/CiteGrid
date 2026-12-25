@@ -21,9 +21,8 @@
 .topbar-left { display: flex; align-items: center; gap: 10px; min-inline-size: 0; }
 .brand { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .brand-logo {
-  width: 26px; height: 26px; border-radius: 7px;
-  background: linear-gradient(135deg, #38bdf8, #6366f1);
-  display: grid; place-items: center; font-weight: 800; color: #fff; font-size: 12.5px;
+  width: 26px; height: 26px; border-radius: 7px; flex-shrink: 0;
+  display: block;
   box-shadow: 0 2px 10px rgba(56, 189, 248, 0.35);
 }
 .brand-title { font-weight: 700; font-size: 15px; letter-spacing: -0.02em; }
@@ -195,7 +194,7 @@
 
 /* Center Pane: PDF Viewer */
 .pdf-pane {
-  flex: 1; min-inline-size: 320px; display: flex; flex-direction: column;
+  flex: 1; min-inline-size: 240px; display: flex; flex-direction: column;
   background: var(--bg-viewport); overflow: hidden; position: relative;
 }
 .pdf-toolbar {

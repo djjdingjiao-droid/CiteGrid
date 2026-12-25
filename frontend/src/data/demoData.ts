@@ -57,12 +57,12 @@ export const DEMO_BUNDLE: DemoBundle = {
           "desc_en": "Primary goods or service description"
         },
         {
-          "key": "order_ref",
-          "label": "关联订单/合同号",
+          "key": "buyer_tax_id",
+          "label": "购买方纳税人识别号",
           "type": "String",
-          "desc": "备注区订单号或合同编号（可选）",
-          "label_en": "Order / Contract Ref",
-          "desc_en": "Optional PO, order, or contract reference in remarks"
+          "desc": "纳税人识别号编号",
+          "label_en": "Buyer Tax ID",
+          "desc_en": "Buyer tax identification number / unified social credit code"
         },
         {
           "key": "total_amount",
@@ -71,6 +71,14 @@ export const DEMO_BUNDLE: DemoBundle = {
           "desc": "最终含税应付总金额",
           "label_en": "Total Amount",
           "desc_en": "Final tax-inclusive total payable amount"
+        },
+        {
+          "key": "seller_tax_id",
+          "label": "销售方纳税人识别号",
+          "type": "String",
+          "desc": "销售方纳税人识别号编号",
+          "label_en": "Seller Tax ID",
+          "desc_en": "Seller tax identification number / unified social credit code"
         }
       ]
     },
@@ -759,26 +767,15 @@ export const DEMO_BUNDLE: DemoBundle = {
               }
             ]
           },
-          "order_ref": {
-            "value": "PO-2026-NL-7741",
-            "original_value": "PO-2026-NL-7741",
+          "buyer_tax_id": {
+            "value": null,
+            "original_value": null,
             "edited": false,
-            "confidence": 0.96,
-            "not_found": false,
+            "confidence": 0.0,
+            "not_found": true,
             "needs_review": false,
             "warning": null,
-            "citations": [
-              {
-                "page": 1,
-                "block_id": "B11",
-                "bbox": [
-                  0.5361,
-                  0.2058,
-                  0.7407,
-                  0.2222
-                ]
-              }
-            ]
+            "citations": []
           },
           "total_amount": {
             "value": 4572.75,
@@ -797,6 +794,27 @@ export const DEMO_BUNDLE: DemoBundle = {
                   0.5673,
                   0.886,
                   0.5861
+                ]
+              }
+            ]
+          },
+          "seller_tax_id": {
+            "value": "88-4029173",
+            "original_value": "88-4029173",
+            "edited": false,
+            "confidence": 0.98,
+            "not_found": false,
+            "needs_review": false,
+            "warning": null,
+            "citations": [
+              {
+                "page": 1,
+                "block_id": "B5",
+                "bbox": [
+                  0.0739,
+                  0.0948,
+                  0.3939,
+                  0.1087
                 ]
               }
             ]
@@ -1320,15 +1338,26 @@ export const DEMO_BUNDLE: DemoBundle = {
               }
             ]
           },
-          "order_ref": {
-            "value": null,
-            "original_value": null,
+          "buyer_tax_id": {
+            "value": "91310115MA1K99812X",
+            "original_value": "91310115MA1K99812X",
             "edited": false,
-            "confidence": 0.0,
-            "not_found": true,
+            "confidence": 0.98,
+            "not_found": false,
             "needs_review": false,
             "warning": null,
-            "citations": []
+            "citations": [
+              {
+                "page": 1,
+                "block_id": "B8",
+                "bbox": [
+                  0.0807,
+                  0.2362,
+                  0.3609,
+                  0.2498
+                ]
+              }
+            ]
           },
           "total_amount": {
             "value": 12800.0,
@@ -1347,6 +1376,27 @@ export const DEMO_BUNDLE: DemoBundle = {
                   0.554,
                   0.8222,
                   0.5712
+                ]
+              }
+            ]
+          },
+          "seller_tax_id": {
+            "value": "91330106MA2H77204Q",
+            "original_value": "91330106MA2H77204Q",
+            "edited": false,
+            "confidence": 0.98,
+            "not_found": false,
+            "needs_review": false,
+            "warning": null,
+            "citations": [
+              {
+                "page": 1,
+                "block_id": "B9",
+                "bbox": [
+                  0.516,
+                  0.2362,
+                  0.7986,
+                  0.2498
                 ]
               }
             ]

@@ -14,6 +14,7 @@ dist/
 # Frontend & Bundled Static Assets
 node_modules/
 frontend/dist/
+*.tsbuildinfo
 backend/citegrid/static/*
 !backend/citegrid/static/.gitkeep
 
@@ -23,5 +24,11 @@ backend/citegrid/static/*
 .vscode/
 .env
 
-# Local smoke test output
+# Internal planning docs, prototypes & local smoke tests
 smoke_invoices.xlsx
+scripts/smoke_test_extract.py
+docs/citegrid-demo.html
+docs/citegrid-*prd*.md
+docs/launch-copy.md
+docs/readme-and-launch-brief.md
+docs/readme-open-questions.md

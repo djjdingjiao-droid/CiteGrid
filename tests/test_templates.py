@@ -26,8 +26,9 @@ def test_get_templates_contract_and_bilingual_metadata(client: TestClient):
             ("buyer", "String"),
             ("seller", "String"),
             ("item_summary", "String"),
-            ("order_ref", "String"),
+            ("buyer_tax_id", "String"),
             ("total_amount", "Number"),
+            ("seller_tax_id", "String"),
         ],
         "paper": [
             ("title", "String"),

@@ -708,8 +708,9 @@ def build_demo_specs() -> list[DocSpec]:
                 "buyer": FieldSpec("Northstar Research Labs LLC", 0.97, [(1, "Northstar Research Labs LLC")]),
                 "seller": FieldSpec("CloudStack AI Inc.", 0.99, [(1, "CloudStack AI Inc.")]),
                 "item_summary": FieldSpec("CloudStack Team API Plan (Annual Seat Bundle)", 0.93, [(1, "CloudStack Team API Plan")]),
-                "order_ref": FieldSpec("PO-2026-NL-7741", 0.96, [(1, "PO-2026-NL-7741")]),
+                "buyer_tax_id": FieldSpec(None, 0.0, []),
                 "total_amount": FieldSpec(4572.75, 0.99, [(1, "$4,572.75")]),
+                "seller_tax_id": FieldSpec("88-4029173", 0.98, [(1, "EIN: 88-4029173")]),
             },
         ),
         DocSpec(
@@ -730,8 +731,9 @@ def build_demo_specs() -> list[DocSpec]:
                     needs_review=True,
                     warning="跨多行汇总明细，置信度低于 80%，请核对",
                 ),
-                "order_ref": FieldSpec(None, 0.0, []),
+                "buyer_tax_id": FieldSpec("91310115MA1K99812X", 0.98, [(1, "91310115MA1K99812X")]),
                 "total_amount": FieldSpec(12800.0, 0.99, [(1, "12,800.00")]),
+                "seller_tax_id": FieldSpec("91330106MA2H77204Q", 0.98, [(1, "91330106MA2H77204Q")]),
             },
         ),
         # ---- Paper (EN two-column ArXiv papers, multi-page) ----

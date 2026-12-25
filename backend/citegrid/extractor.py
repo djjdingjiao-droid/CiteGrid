@@ -31,6 +31,7 @@ from citegrid.schemas import (
     FieldType,
     LLMConfig,
     SchemaField,
+    TestLLMResponse,
     WarningItem,
 )
 
@@ -38,6 +39,7 @@ DEFAULT_BASE_URL = "http://localhost:11434/v1"
 DEFAULT_API_KEY_FALLBACK = "ollama"
 DEFAULT_MAX_PROMPT_CHARS = 60000
 DEFAULT_LLM_TIMEOUT_SEC = 120.0
+DEFAULT_LLM_TEST_TIMEOUT_SEC = 20.0
 LOW_CONFIDENCE_THRESHOLD = 0.80
 LONG_STRING_SKIP_VERIFY_LEN = 30
 MISSING_CITATION_WARNING = "未命中原文坐标，请人工核对"
@@ -295,14 +297,15 @@ def _map_upstream_exception(exc: Exception, timeout_sec: float) -> CiteGridError
     return CiteGridError(502, "LLM_UPSTREAM_ERROR", f"模型调用异常：{exc}")
 
 
-async def _call_chat_completion(
+async def call_chat_completion(
     client: AsyncOpenAI,
     model: str,
     user_prompt: str,
     timeout_sec: float,
+    system_prompt: str = SYSTEM_PROMPT,
 ) -> str:
     messages = [
-        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "system", "content": system_prompt},
         {"role": "user", "content": user_prompt},
     ]
 
@@ -342,6 +345,9 @@ async def _call_chat_completion(
     if not isinstance(content, str) or not content.strip():
         raise CiteGridError(502, "LLM_UPSTREAM_ERROR", "模型返回非 JSON（内容为空）")
     return content
+
+
+_call_chat_completion = call_chat_completion
 
 
 def _normalize_for_match(text: str) -> str:
@@ -634,6 +640,57 @@ def _evaluate_field_result(
         warning=None,
         citations=citations,
     )
+
+
+def _should_retry_with_max_completion_tokens(exc: APIStatusError) -> bool:
+    if exc.status_code not in (400, 422):
+        return False
+    lowered = str(exc).lower()
+    return (
+        "max_tokens" in lowered
+        or "max_completion_tokens" in lowered
+        or "unsupported parameter" in lowered
+    )
+
+
+async def test_llm_connection(
+    llm_config: LLMConfig,
+    timeout_sec: float = DEFAULT_LLM_TEST_TIMEOUT_SEC,
+    client: AsyncOpenAI | None = None,
+) -> TestLLMResponse:
+    """Send a minimal 1-token chat completion probe to verify endpoint connectivity and credentials."""
+    started = time.perf_counter()
+    owns_client = client is None
+    openai_client = client if client is not None else create_openai_client(llm_config, timeout_sec=timeout_sec)
+    messages = [{"role": "user", "content": "ping"}]
+
+    try:
+        try:
+            completion = await openai_client.chat.completions.create(
+                model=llm_config.model,
+                messages=messages,  # type: ignore[arg-type]
+                max_tokens=1,
+            )
+        except APIStatusError as exc:
+            if not _should_retry_with_max_completion_tokens(exc):
+                raise _map_upstream_exception(exc, timeout_sec) from exc
+            try:
+                completion = await openai_client.chat.completions.create(
+                    model=llm_config.model,
+                    messages=messages,  # type: ignore[arg-type]
+                    max_completion_tokens=1,
+                )
+            except Exception as retry_exc:
+                raise _map_upstream_exception(retry_exc, timeout_sec) from retry_exc
+        except Exception as exc:
+            raise _map_upstream_exception(exc, timeout_sec) from exc
+    finally:
+        if owns_client:
+            await openai_client.close()
+
+    latency_ms = max(0, int(round((time.perf_counter() - started) * 1000)))
+    resolved_model = getattr(completion, "model", None) or llm_config.model
+    return TestLLMResponse(ok=True, model=resolved_model, latency_ms=latency_ms)
 
 
 async def extract_document_fields(

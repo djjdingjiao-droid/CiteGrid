@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_serializer
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_serializer, model_validator
 
 FieldType = Literal["String", "Number", "Date", "List"]
 ExportFormat = Literal["xlsx", "csv", "json"]
@@ -77,6 +77,11 @@ class DeleteDocumentResponse(BaseModel):
     doc_id: str
 
 
+class SessionDocumentsResponse(BaseModel):
+    session_id: str
+    doc_ids: list[str]
+
+
 class SchemaField(BaseModel):
     key: str = Field(min_length=1)
     label: str = Field(min_length=1)
@@ -144,6 +149,69 @@ class ExtractResponse(BaseModel):
     fields: dict[str, ExtractedFieldResult] = Field(default_factory=dict)
 
 
+class TestLLMRequest(BaseModel):
+    llm_config: LLMConfig
+
+
+class TestLLMResponse(BaseModel):
+    ok: bool = True
+    model: str
+    latency_ms: int = Field(ge=0)
+
+
+class GenerateSchemaRequest(BaseModel):
+    doc_id: str | None = None
+    prompt: str = ""
+    lang: Lang = "zh"
+    existing_keys: list[str] = Field(default_factory=list)
+    max_fields: int = Field(default=8, ge=1, le=20)
+    llm_config: LLMConfig
+
+    @field_validator("doc_id")
+    @classmethod
+    def _normalize_doc_id(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
+
+    @field_validator("prompt", mode="before")
+    @classmethod
+    def _coerce_none_prompt(cls, value: Any) -> Any:
+        return "" if value is None else value
+
+    @field_validator("prompt")
+    @classmethod
+    def _validate_prompt_length(cls, value: str) -> str:
+        cleaned = value.strip()
+        if len(cleaned) > 2000:
+            raise ValueError("prompt 去空白后不能超过 2000 字符")
+        return cleaned
+
+    @model_validator(mode="after")
+    def _validate_doc_or_prompt_present(self) -> GenerateSchemaRequest:
+        if self.doc_id is None and not self.prompt:
+            raise ValueError("doc_id 与 prompt 不能同时为空")
+        return self
+
+
+class GeneratedSchemaField(BaseModel):
+    key: str = Field(min_length=1, max_length=40)
+    label: str = Field(min_length=1)
+    type: FieldType
+    desc: str = ""
+    sample_value: str | None = None
+
+
+class GenerateSchemaResponse(BaseModel):
+    suggested_name: str = Field(min_length=1)
+    suggested_name_en: str = Field(min_length=1)
+    model: str
+    generate_ms: int = Field(ge=0)
+    warnings: list[WarningItem] = Field(default_factory=list)
+    fields: list[GeneratedSchemaField] = Field(default_factory=list)
+
+
 BUILTIN_TEMPLATES: tuple[TemplatePreset, ...] = (
     TemplatePreset(
         id="invoice",
@@ -191,12 +259,12 @@ BUILTIN_TEMPLATES: tuple[TemplatePreset, ...] = (
                 desc_en="Primary goods or service description",
             ),
             SchemaField(
-                key="order_ref",
-                label="关联订单/合同号",
-                label_en="Order / Contract Ref",
+                key="buyer_tax_id",
+                label="购买方纳税人识别号",
+                label_en="Buyer Tax ID",
                 type="String",
-                desc="备注区订单号或合同编号（可选）",
-                desc_en="Optional PO, order, or contract reference in remarks",
+                desc="纳税人识别号编号",
+                desc_en="Buyer tax identification number / unified social credit code",
             ),
             SchemaField(
                 key="total_amount",
@@ -205,6 +273,14 @@ BUILTIN_TEMPLATES: tuple[TemplatePreset, ...] = (
                 type="Number",
                 desc="最终含税应付总金额",
                 desc_en="Final tax-inclusive total payable amount",
+            ),
+            SchemaField(
+                key="seller_tax_id",
+                label="销售方纳税人识别号",
+                label_en="Seller Tax ID",
+                type="String",
+                desc="销售方纳税人识别号编号",
+                desc_en="Seller tax identification number / unified social credit code",
             ),
         ],
     ),

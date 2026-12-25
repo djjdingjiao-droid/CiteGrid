@@ -33,6 +33,23 @@ def test_document_lifecycle_upload_fetch_and_delete(client: TestClient):
 
     doc_id = body["doc_id"]
 
+    # Session document index returns live session_id + uploaded doc_ids
+    list_resp = client.get("/api/documents")
+    assert list_resp.status_code == 200
+    list_body = list_resp.json()
+    assert isinstance(list_body["session_id"], str) and list_body["session_id"]
+    assert list_body["doc_ids"] == [doc_id]
+
+    # Fetch parsed metadata for refresh recovery
+    meta_resp = client.get(f"/api/documents/{doc_id}")
+    assert meta_resp.status_code == 200
+    meta_body = meta_resp.json()
+    assert meta_body["doc_id"] == doc_id
+    assert meta_body["filename"] == body["filename"]
+    assert meta_body["page_count"] == body["page_count"]
+    assert meta_body["pages"] == body["pages"]
+    assert meta_body["blocks"] == body["blocks"]
+
     # Fetch original PDF stream for pdf.js
     file_resp = client.get(f"/api/documents/{doc_id}/file")
     assert file_resp.status_code == 200
@@ -50,6 +67,14 @@ def test_document_lifecycle_upload_fetch_and_delete(client: TestClient):
     assert not saved_path.exists()
 
     # Subsequent GET or DELETE returns 404 DOC_NOT_FOUND
+    list_after_del = client.get("/api/documents")
+    assert list_after_del.status_code == 200
+    assert list_after_del.json()["doc_ids"] == []
+
+    missing_meta = client.get(f"/api/documents/{doc_id}")
+    assert missing_meta.status_code == 404
+    assert missing_meta.json()["error"]["code"] == "DOC_NOT_FOUND"
+
     missing_get = client.get(f"/api/documents/{doc_id}/file")
     assert missing_get.status_code == 404
     assert missing_get.json()["error"]["code"] == "DOC_NOT_FOUND"
@@ -57,6 +82,18 @@ def test_document_lifecycle_upload_fetch_and_delete(client: TestClient):
     missing_del = client.delete(f"/api/documents/{doc_id}")
     assert missing_del.status_code == 404
     assert missing_del.json()["error"]["code"] == "DOC_NOT_FOUND"
+
+
+def test_session_id_changes_on_new_app_instance(tmp_path):
+    from citegrid.app import create_app
+
+    with TestClient(create_app(static_dir=tmp_path)) as c1, TestClient(create_app(static_dir=tmp_path)) as c2:
+        r1 = c1.get("/api/documents")
+        r2 = c2.get("/api/documents")
+        assert r1.status_code == 200 and r2.status_code == 200
+        assert r1.json()["session_id"] != r2.json()["session_id"]
+        assert r1.json()["doc_ids"] == []
+        assert r2.json()["doc_ids"] == []
 
 
 def test_upload_scanned_pdf_returns_200_with_no_text_layer_warning(client: TestClient):
