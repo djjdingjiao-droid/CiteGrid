@@ -29,6 +29,7 @@ import {
   loadCustomTemplates,
   loadLlmProfilesStore,
   loadSessionSnapshot,
+  type PersistedDocSnapshot,
   mergeWarnings,
   projectField,
   projectSchema,
@@ -216,7 +217,6 @@ export default function App() {
     updateFieldValue,
     confirmField,
     restoreField,
-    toggleVerified,
     setVerified,
     setDocTemplate,
     reassignDocsTemplate,
@@ -279,6 +279,9 @@ export default function App() {
   >({});
   const [sessionHydrated, setSessionHydrated] = useState(IS_DEMO_MODE);
   const sessionIdRef = useRef<string | null>(null);
+  const pendingRecovery = useRef<PersistedDocSnapshot[]>([]);
+  const activeIdRef = useRef(activeId);
+  activeIdRef.current = activeId;
   const docsRef = useRef<DocState[]>(docs);
   docsRef.current = docs;
 
@@ -364,6 +367,9 @@ export default function App() {
           });
         }
 
+        // A transient fetch failure must not erase edits for the unavailable documents.
+        pendingRecovery.current = candidates.filter((_, i) => settled[i].status === "rejected");
+        if (pendingRecovery.current.length) showToast(tRef.current("toast.restorePending"));
         if (restored.length > 0 && docsRef.current.length === 0) {
           const nextActiveId =
             saved.active_doc_id && restored.some((d) => d.doc_id === saved.active_doc_id)
@@ -377,8 +383,9 @@ export default function App() {
             setActiveTemplateId(restoredTplId);
           }
           replaceDocs(restored, nextActiveId);
-        } else if (restored.length === 0) {
-          clearSessionSnapshot();
+        } else if (restored.length > 0) {
+          // Files imported while the previous queue was loading keep their selection.
+          replaceDocs([...restored, ...docsRef.current], activeIdRef.current);
         }
         setSessionHydrated(true);
       })
@@ -387,12 +394,12 @@ export default function App() {
       });
 
     return () => ctrl.abort();
-  }, [replaceDocs, isKnownTemplateId]);
+  }, [replaceDocs, isKnownTemplateId, showToast]);
 
   // 非 Demo 模式：同步文档状态与校对结果到 localStorage（仅存轻量元数据，不含 pages/blocks）
   useEffect(() => {
     if (IS_DEMO_MODE || !sessionHydrated || !sessionIdRef.current) return;
-    saveSessionSnapshot(sessionIdRef.current, activeTemplateId, activeId, docs);
+    saveSessionSnapshot(sessionIdRef.current, activeTemplateId, activeId, docs, pendingRecovery.current);
   }, [sessionHydrated, activeTemplateId, activeId, docs]);
 
   // 离线 Demo 数据包与各模板会话缓存（切换模板保留当次人工编辑）
@@ -533,6 +540,25 @@ export default function App() {
   }, [docs, activeTemplate, resolveDocTemplateId]);
 
   const [collapsed, setCollapsed] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [compact, setCompact] = useState(() => matchMedia("(max-width: 960px)").matches);
+  const [stacked, setStacked] = useState(() => matchMedia("(max-width: 720px)").matches);
+  const [queueOpen, setQueueOpen] = useState(false);
+  const sidebarHidden = compact ? !queueOpen : collapsed;
+
+  useEffect(() => {
+    const update = () => {
+      setCompact(matchMedia("(max-width: 960px)").matches);
+      setStacked(matchMedia("(max-width: 720px)").matches);
+    };
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
+  }, []);
+
+  const openImport = () => {
+    if (IS_DEMO_MODE) setLocalModalOpen(true);
+    else fileInput.current?.click();
+  };
   const [draggingFiles, setDraggingFiles] = useState(false);
   const [viewMode, setViewMode] = useState<DataViewMode>("form");
   const [filterWarningsOnly, setFilterWarningsOnly] = useState(false);
@@ -585,20 +611,24 @@ export default function App() {
       if (!active) return;
       issueFocus(active.doc_id, fieldKey, 0, fromBbox);
       if (fromBbox) {
+        if (viewMode === "form" && filterWarningsOnly && !isFieldNeedsReview(active.fields[fieldKey])) {
+          setFilterWarningsOnly(false);
+        }
+        const behavior = matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
         requestAnimationFrame(() => {
           if (viewMode === "form") {
             const card = document.querySelector<HTMLElement>(`.field-card[data-key="${CSS.escape(fieldKey)}"]`);
-            card?.scrollIntoView({ behavior: "smooth", block: "center" });
+            card?.scrollIntoView({ behavior, block: "center" });
           } else {
             const cell = document.querySelector<HTMLElement>(
               `.data-grid td[data-doc="${CSS.escape(active.doc_id)}"][data-key="${CSS.escape(fieldKey)}"]`,
             );
-            cell?.scrollIntoView({ behavior: "smooth", block: "center", inline: "center" });
+            cell?.scrollIntoView({ behavior, block: "center", inline: "center" });
           }
         });
       }
     },
-    [active, issueFocus, viewMode],
+    [active, issueFocus, viewMode, filterWarningsOnly],
   );
 
   // 汇总表单击单元格 / 切换文档（跨模板时自动同步顶栏模板）
@@ -660,6 +690,7 @@ export default function App() {
         return;
       }
       setActiveTemplateId(nextId);
+      if (sidebarFilterRef.current !== "all") setSidebarFilter(nextId);
       setFilterWarningsOnly(false);
       const current = docs.find((d) => d.doc_id === activeId);
       if (!current || resolveDocTemplateId(current) !== nextId) {
@@ -1501,9 +1532,10 @@ export default function App() {
 
   const handleToggleVerified = useCallback(() => {
     if (!active) return;
-    const nextVal = toggleVerified(active.doc_id);
+    const nextVal = !active.verified;
+    setVerified(active.doc_id, nextVal);
     showToast(nextVal ? t("toast.verified", { name: active.filename }) : t("toast.unverified"));
-  }, [active, toggleVerified, showToast, t]);
+  }, [active, setVerified, showToast, t]);
 
   const handleApproveAndNext = useCallback(() => {
     if (!active) return;
@@ -1563,7 +1595,12 @@ export default function App() {
       const otherSchema = getSchemaForTemplate(otherTplId);
       const k = otherSchema.find((s) => isFieldNeedsReview(otherDoc.fields[s.key]))?.key;
       setActiveId(otherDoc.doc_id);
-      if (k) issueFocus(otherDoc.doc_id, k, 0, false);
+      if (k) {
+        issueFocus(otherDoc.doc_id, k, 0, false);
+        requestAnimationFrame(() => {
+          document.querySelector<HTMLInputElement>(`.field-card[data-key="${CSS.escape(k)}"] input`)?.focus();
+        });
+      }
       showToast(t("toast.jumpWarnDoc", { name: otherDoc.filename }));
     } else {
       showToast(t("toast.allCleared"));
@@ -1589,9 +1626,9 @@ export default function App() {
   const handleResizerPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!dragActiveRef.current || !splitAreaRef.current) return;
     const rect = splitAreaRef.current.getBoundingClientRect();
-    if (rect.width <= 0) return;
-    const rightWidth = rect.right - e.clientX;
-    setSplitRatio(clampSplit((rightWidth / rect.width) * 100));
+    const length = stacked ? rect.height : rect.width;
+    const extent = stacked ? rect.bottom - e.clientY : rect.right - e.clientX;
+    if (length > 0) setSplitRatio(clampSplit((extent / length) * 100));
   };
 
   const handleResizerPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -1609,10 +1646,10 @@ export default function App() {
   };
 
   const handleResizerKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === "ArrowLeft") {
+    if (e.key === (stacked ? "ArrowUp" : "ArrowLeft")) {
       e.preventDefault();
       setSplitRatio((v) => clampSplit(v + 2));
-    } else if (e.key === "ArrowRight") {
+    } else if (e.key === (stacked ? "ArrowDown" : "ArrowRight")) {
       e.preventDefault();
       setSplitRatio((v) => clampSplit(v - 2));
     }
@@ -1636,7 +1673,11 @@ export default function App() {
   // 快捷键：⌘↵ / Ctrl+Enter 通过并下一份；↑↓ 切换字段并联动高亮
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (document.querySelector("dialog[open]")) return;
+      if (e.defaultPrevented || e.isComposing || document.querySelector("dialog[open]")) return;
+      if (compact && queueOpen) {
+        if (e.key === "Escape") setQueueOpen(false);
+        return;
+      }
       if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
         if (document.activeElement?.closest(".field-tune-box")) return;
         e.preventDefault();
@@ -1661,13 +1702,16 @@ export default function App() {
         issueFocus(active.doc_id, nextKey, 0, false);
         requestAnimationFrame(() => {
           const card = document.querySelector<HTMLElement>(`.field-card[data-key="${CSS.escape(nextKey)}"]`);
-          card?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+          if (document.activeElement?.matches(".field-input")) {
+            card?.querySelector<HTMLInputElement>(".field-input")?.focus({ preventScroll: true });
+          }
+          card?.scrollIntoView({ block: "nearest" });
         });
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleApproveAndNext, viewMode, active, filterWarningsOnly, activeSchema, activeFieldKey, issueFocus]);
+  }, [compact, queueOpen, handleApproveAndNext, viewMode, active, filterWarningsOnly, activeSchema, activeFieldKey, issueFocus]);
 
   // 整个窗口接收拖拽上传
   useEffect(() => {
@@ -1724,22 +1768,34 @@ export default function App() {
         onOpenExportModal={() => setExportModalOpen(true)}
         onOpenLocalModal={() => setLocalModalOpen(true)}
       />
+      <input type="file" accept=".pdf,application/pdf" multiple hidden ref={fileInput}
+        onChange={(e) => {
+          if (e.target.files?.length) {
+            handleAddFiles(e.target.files);
+            setQueueOpen(false);
+          }
+          e.target.value = "";
+        }}
+      />
       <main className="workspace">
+        {compact && queueOpen && (
+          <button className="queue-backdrop" aria-label={t("side.collapse")} onClick={() => setQueueOpen(false)} />
+        )}
         <Sidebar
           docs={docs}
           activeId={activeId}
           templates={templates}
           activeTemplateId={activeTemplateId}
           filterTemplateId={sidebarFilter}
-          collapsed={collapsed}
+          collapsed={sidebarHidden}
           canExtract={activeSchema.length > 0}
           extractProgress={extractProgress}
-          onToggle={() => setCollapsed((v) => !v)}
-          onSelect={handleSelectSidebarDoc}
+          onToggle={() => compact ? setQueueOpen(false) : setCollapsed(true)}
+          onSelect={(id) => { handleSelectSidebarDoc(id); setQueueOpen(false); }}
           onChangeFilter={handleChangeSidebarFilter}
           onSelectDemoTemplate={handleSelectTemplate}
           onChangeDocTemplate={handleChangeDocTemplate}
-          onAddFiles={handleAddFiles}
+          onImport={openImport}
           onRemove={handleRemoveDoc}
           onRetry={handleRetryDoc}
           onExtractAll={handleExtractAll}
@@ -1747,6 +1803,7 @@ export default function App() {
           onOpenLocalModal={() => setLocalModalOpen(true)}
         />
         <div
+          inert={compact && queueOpen}
           ref={splitAreaRef}
           className={`split-area${resizing ? " is-resizing" : ""}`}
           style={{ ["--right-pane-ratio" as string]: `${splitRatio}%` }}
@@ -1754,8 +1811,9 @@ export default function App() {
           <PdfPane
             doc={active}
             schema={activeSchema}
-            sidebarCollapsed={collapsed}
-            onExpandSidebar={() => setCollapsed(false)}
+            sidebarCollapsed={sidebarHidden}
+            onImport={openImport}
+            onExpandSidebar={() => compact ? setQueueOpen(true) : setCollapsed(false)}
             activeFieldKey={activeFieldKey}
             focusRequest={focusRequest}
             onSelectField={handleSelectFieldFromPdf}
@@ -1766,7 +1824,7 @@ export default function App() {
             className={`split-resizer${resizing ? " dragging" : ""}`}
             role="separator"
             tabIndex={0}
-            aria-orientation="vertical"
+            aria-orientation={stacked ? "horizontal" : "vertical"}
             aria-label={t("resizer.aria")}
             aria-valuemin={MIN_SPLIT_RATIO}
             aria-valuemax={MAX_SPLIT_RATIO}
@@ -1795,6 +1853,7 @@ export default function App() {
             extractingFieldsByDoc={extractingFields}
             pendingSyncBanner={activePendingSyncInfo?.banner ?? null}
             failedIncremental={failedIncremental}
+            onOpenSchema={() => setSchemaModalOpen(true)}
             onChangeView={setViewMode}
             onToggleFilterWarnings={() => setFilterWarningsOnly((v) => !v)}
             onJumpNextWarning={handleJumpNextWarning}

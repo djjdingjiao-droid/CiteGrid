@@ -1,3 +1,5 @@
+import { ImportPrompt } from "./ImportPrompt";
+import { Icon } from "./Icon";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as pdfjs from "pdfjs-dist";
 import type { PDFDocumentProxy } from "pdfjs-dist";
@@ -27,6 +29,7 @@ interface Props {
   doc: DocState | null;
   schema: SchemaField[];
   sidebarCollapsed: boolean;
+  onImport: () => void;
   onExpandSidebar: () => void;
   activeFieldKey: string | null;
   focusRequest: FocusRequest | null;
@@ -38,6 +41,7 @@ export function PdfPane({
   doc,
   schema,
   sidebarCollapsed,
+  onImport,
   onExpandSidebar,
   activeFieldKey,
   focusRequest,
@@ -49,6 +53,7 @@ export function PdfPane({
   const [pdfState, setPdfState] = useState<{ docId: string; proxy: PDFDocumentProxy } | null>(null);
   const [errorDocId, setErrorDocId] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
+  const [autoFit, setAutoFit] = useState(true);
   const [focusOnly, setFocusOnly] = useState(false);
   const [blockMode, setBlockMode] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
@@ -57,13 +62,14 @@ export function PdfPane({
   // 绑定 docId：切换文档的同一次渲染即同步屏蔽旧 PDFDocumentProxy，避免子组件用旧文档请求新页码
   const pdf = docId && pdfState?.docId === docId ? pdfState.proxy : null;
   const loadError = docId !== null && errorDocId === docId;
-  const ready = doc !== null && doc.status !== "parsing" && doc.status !== "error" && doc.pages.length > 0;
+  const ready = doc !== null && doc.status !== "parsing" && doc.pages.length > 0;
   const pages = doc?.pages ?? [];
 
   const fitWidth = useCallback(() => {
     if (!root || pages.length === 0) return;
     const maxW = Math.max(...pages.map((p) => p.width));
-    const avail = root.clientWidth - 52;
+    const style = getComputedStyle(root);
+    const avail = root.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
     if (avail > 0) {
       const exact = Math.floor((avail / maxW) * 100) / 100;
       setZoom(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, exact)));
@@ -96,10 +102,19 @@ export function PdfPane({
   useEffect(() => {
     if (ready && root && fittedFor.current !== docId) {
       fittedFor.current = docId;
+      setAutoFit(true);
       fitWidth();
       root.scrollTop = 0;
     }
   }, [ready, root, docId, fitWidth]);
+
+  // Follow panel resizing until the user chooses a manual zoom.
+  useEffect(() => {
+    if (!ready || !autoFit || !root) return;
+    const resize = new ResizeObserver(fitWidth);
+    resize.observe(root);
+    return () => resize.disconnect();
+  }, [ready, autoFit, root, fitWidth]);
 
   // 滚动同步当前页码
   useEffect(() => {
@@ -108,13 +123,13 @@ export function PdfPane({
     const onScroll = () => {
       cancelAnimationFrame(raf);
       raf = requestAnimationFrame(() => {
-        const els = root.querySelectorAll<HTMLElement>("[data-page]");
+        const els = root.querySelectorAll<HTMLElement>(".pdf-page-sizer");
         const probe = root.scrollTop + root.clientHeight * 0.3;
         let cur = 1;
         els.forEach((el) => {
           if (el.offsetTop <= probe) cur = Number(el.dataset.page);
         });
-        setCurrentPage(cur);
+        if (els.length) setCurrentPage(cur);
       });
     };
     root.addEventListener("scroll", onScroll, { passive: true });
@@ -127,7 +142,7 @@ export function PdfPane({
   const jumpTo = (page: number) => {
     const total = pages.length;
     const target = Math.min(total, Math.max(1, page));
-    root?.querySelector<HTMLElement>(`[data-page="${target}"]`)?.scrollIntoView({ block: "start" });
+    root?.querySelector<HTMLElement>(`.pdf-page-sizer[data-page="${target}"]`)?.scrollIntoView({ block: "start" });
     setCurrentPage(target);
   };
 
@@ -186,10 +201,10 @@ export function PdfPane({
       const fallback =
         exact ??
         root.querySelector<HTMLElement>(`.bbox-rect[data-key="${CSS.escape(focusRequest.key)}"]`) ??
-        root.querySelector<HTMLElement>(`[data-page="${cite.page}"]`);
+        root.querySelector<HTMLElement>(`.pdf-page-sizer[data-page="${cite.page}"]`);
       if (fallback) {
         setCurrentPage(cite.page);
-        fallback.scrollIntoView({ behavior: "smooth", block: "center", inline: "center" });
+        fallback.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", block: "center", inline: "center" });
       }
     });
     return () => cancelAnimationFrame(raf);
@@ -204,9 +219,11 @@ export function PdfPane({
         <div className="pdf-toolbar-group pdf-toolbar-left">
           {sidebarCollapsed && (
             <button className="icon-btn" onClick={onExpandSidebar} title={t("side.expand")} aria-label={t("side.expand")}>
-              ◧
+              <Icon name="sidebar" size={18} />
             </button>
           )}
+          <Icon name="file" size={17} />
+          {!doc && <span className="pane-title">{t("pdf.title")}</span>}
           {doc && (
             <div className="filename pdf-filename" title={doc.filename}>
               <span>{doc.filename}</span>
@@ -227,47 +244,47 @@ export function PdfPane({
           {doc && ready && <span className="pill pill-info">{t("side.pages", { n: doc.page_count })}</span>}
         </div>
 
-        <div className="pdf-toolbar-group pdf-toolbar-right">
+        {doc && <div className="pdf-toolbar-group pdf-toolbar-right">
           <div className="pdf-toolbar-cluster">
             <button className="icon-btn" disabled={!ready || currentPage <= 1} onClick={() => jumpTo(currentPage - 1)} title={t("pdf.prev")} aria-label={t("pdf.prev")}>
-              ‹
+              <Icon name="prev" />
             </button>
             <span className="page-indicator">
               {ready ? currentPage : 0}/{total}
             </span>
             <button className="icon-btn" disabled={!ready || currentPage >= total} onClick={() => jumpTo(currentPage + 1)} title={t("pdf.next")} aria-label={t("pdf.next")}>
-              ›
+              <Icon name="next" />
             </button>
           </div>
 
           <div className="divider-v" style={{ height: 16 }} />
 
           <div className="pdf-toolbar-cluster">
-            <button className={`btn btn-sm btn-toggle${focusOnly ? " active" : ""}`} aria-pressed={focusOnly} onClick={() => setFocusOnly((v) => !v)} title={t("pdf.focusOnly.title")}>
-              {t("pdf.focusOnly")}
+            <button className={`btn btn-sm btn-toggle${focusOnly ? " active" : ""}`} aria-pressed={focusOnly} onClick={() => setFocusOnly((v) => !v)} aria-label={t("pdf.focusOnly")} title={t("pdf.focusOnly.title")}>
+              <Icon name="focus" /><span>{t("pdf.focusOnly")}</span>
             </button>
-            <button className={`btn btn-sm btn-toggle-violet${blockMode ? " active" : ""}`} aria-pressed={blockMode} onClick={() => setBlockMode((v) => !v)} title={t("pdf.blockMode.title")}>
-              {t("pdf.blockMode")}
+            <button className={`btn btn-sm btn-toggle-violet${blockMode ? " active" : ""}`} aria-pressed={blockMode} onClick={() => setBlockMode((v) => !v)} aria-label={t("pdf.blockMode")} title={t("pdf.blockMode.title")}>
+              <Icon name="blocks" /><span>{t("pdf.blockMode")}</span>
             </button>
           </div>
 
           <div className="divider-v" style={{ height: 16 }} />
 
           <div className="pdf-toolbar-cluster">
-            <button className="icon-btn" disabled={!ready} onClick={() => setZoom((z) => clampZoom(z - 0.1))} title={t("pdf.zoomOut")} aria-label={t("pdf.zoomOut")}>
-              −
+            <button className="icon-btn" disabled={!ready} onClick={() => { setAutoFit(false); setZoom((z) => clampZoom(z - 0.1)); }} title={t("pdf.zoomOut")} aria-label={t("pdf.zoomOut")}>
+              <Icon name="minus" />
             </button>
             <span className="page-indicator" style={{ minWidth: 40 }}>
               {Math.round(zoom * 100)}%
             </span>
-            <button className="icon-btn" disabled={!ready} onClick={() => setZoom((z) => clampZoom(z + 0.1))} title={t("pdf.zoomIn")} aria-label={t("pdf.zoomIn")}>
-              +
+            <button className="icon-btn" disabled={!ready} onClick={() => { setAutoFit(false); setZoom((z) => clampZoom(z + 0.1)); }} title={t("pdf.zoomIn")} aria-label={t("pdf.zoomIn")}>
+              <Icon name="add" />
             </button>
-            <button className="btn btn-sm" disabled={!ready} onClick={fitWidth} title={t("pdf.fitWidth.title")}>
-              {t("pdf.fitWidth")}
+            <button className="btn btn-sm" disabled={!ready} onClick={() => { setAutoFit(true); fitWidth(); }} aria-label={t("pdf.fitWidth")} title={t("pdf.fitWidth.title")}>
+              <Icon name="fit" /><span>{t("pdf.fitWidth")}</span>
             </button>
           </div>
-        </div>
+        </div>}
       </div>
 
       {noText.length > 0 && (
@@ -279,8 +296,9 @@ export function PdfPane({
       )}
 
       <div ref={setRoot} className="pdf-viewport">
-        {!doc && <div className="pdf-empty">{t("pdf.empty")}</div>}
+        {!doc && <ImportPrompt onImport={onImport} />}
         {doc?.status === "parsing" && <div className="pdf-empty">{t("pdf.parsingWait")}</div>}
+        {doc?.status === "error" && !ready && <div className="pdf-empty pdf-empty-error">{t("pdf.loadFailed")}</div>}
         {loadError && <div className="pdf-empty pdf-empty-error">{t("pdf.loadFailed")}</div>}
         {ready &&
           !loadError &&

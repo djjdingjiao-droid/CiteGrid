@@ -1,3 +1,4 @@
+import { Icon } from "./Icon";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { formatFieldValue, isFieldNeedsReview, isFieldStale } from "../fieldUtils";
 import { useI18n } from "../i18n";
@@ -213,6 +214,7 @@ export function SummaryGrid({
                           aria-label={col.label}
                           onChange={(e) => setDraft(e.target.value)}
                           onKeyDown={(e) => {
+                            if (e.nativeEvent.isComposing) return;
                             if (e.key === "Enter") {
                               e.preventDefault();
                               e.stopPropagation();
@@ -262,6 +264,16 @@ export function SummaryGrid({
                           : t("grid.cellTitle", { val: valLabel })
                       }
                       onClick={() => onSelectCell(d.doc_id, col.key)}
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === "F2") {
+                          e.preventDefault();
+                          startEdit(d, col);
+                        } else if (e.key === " ") {
+                          e.preventDefault();
+                          onSelectCell(d.doc_id, col.key);
+                        }
+                      }}
                       onDoubleClick={() => startEdit(d, col)}
                     >
                       {display}
@@ -456,7 +468,7 @@ function ColumnActionMenu({
           }
         }}
       >
-        {isColExtracting ? <span className="spinner" aria-hidden /> : "↻"}
+        {isColExtracting ? <span className="spinner" aria-hidden /> : <Icon name="refresh" size={14} />}
       </button>
       <div
         ref={popoverRef}
@@ -480,7 +492,7 @@ function ColumnActionMenu({
             onClick={() => runAction("missing_or_stale")}
           >
             <span className="grid-col-menu-icon" aria-hidden>
-              ✨
+              <Icon name="extract" size={14} />
             </span>
             <span>{t("grid.colMenu.missingOrStale", { n: missingOrStaleCount })}</span>
           </button>
@@ -491,7 +503,7 @@ function ColumnActionMenu({
             onClick={() => runAction("skip_edited")}
           >
             <span className="grid-col-menu-icon" aria-hidden>
-              ↻
+              <Icon name="refresh" size={14} />
             </span>
             <span>{t("grid.colMenu.skipEdited")}</span>
           </button>
@@ -503,7 +515,7 @@ function ColumnActionMenu({
             onClick={() => runAction("force")}
           >
             <span className="grid-col-menu-icon" aria-hidden>
-              ⚡
+              <Icon name="refresh" size={14} />
             </span>
             <span>{t("grid.colMenu.forceAll")}</span>
           </button>
@@ -521,7 +533,7 @@ function renderStatusBadge(d: DocState, hasWarn: boolean, pendingText: string) {
       </span>
     );
   }
-  if (d.status === "error") return <span className="pill pill-danger">✕</span>;
+  if (d.status === "error") return <span className="pill pill-danger"><Icon name="close" /></span>;
   if (d.verified) return <span className="pill pill-ok">✓</span>;
   if (hasWarn) return <span className="pill pill-warn">⚠</span>;
   return <span className="pill pill-info">{pendingText}</span>;

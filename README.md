@@ -16,10 +16,10 @@ Open-source, local-first PDF extraction workbench — extract structured Excel/C
 
 ## Why CiteGrid
 
-- **Local-first & private**: Parses text-layer PDFs locally with `PyMuPDF` and binds to `127.0.0.1` by default. Files stay on your machine, and API keys are stored only in browser `localStorage` (never written to server disk).
+- **Local-first & private**: Parses text-layer PDFs locally with `PyMuPDF` and binds to `127.0.0.1` by default. Extraction and sample-based schema generation send text to your selected endpoint. Use a local model for fully offline processing. Browser `localStorage` stores model profiles (including API keys) and session review snapshots.
 - **Visual bounding-box verification**: Side-by-side `pdf.js` viewer and editable form/summary grid. Clicking a cell scrolls to the exact source page and highlights its bounding box; fields with confidence `< 0.80` or failing source-text checks are flagged for review.
 - **AI schema generation & custom templates (v0.2)**: Auto-generate structured schemas from a sample PDF, a natural-language prompt, or both (`POST /api/schemas/generate`) with preview sample values. Create, rename, delete, and share custom templates via `.citegrid-schema.json` import/export alongside the 3 built-in templates (`invoice`, `paper`, `resume`).
-- **Cross-document incremental sync & inline prompt tuning (v0.2)**: Schema edits automatically track field semantic fingerprints to detect missing or stale cells. Batch-sync all affected documents from the non-blocking banner or per-column Summary Grid menu (with concurrency cap, progress/cancel, failure isolation, and automatic protection of human-edited / verified cells), or click `✎ Tune` directly on any review card to tweak a field's `desc`/`type`, immediately re-extract that cell, and sync the remaining documents in one click.
+- **Cross-document incremental sync & inline prompt tuning (v0.2)**: Schema edits automatically track field semantic fingerprints to detect missing or stale cells. Batch-sync all affected documents from the non-blocking banner or per-column Summary Grid menu (with concurrency cap, progress/cancel, failure isolation, and automatic protection of human-edited / verified cells), or click `Tune` directly on any review card to tweak a field's `desc`/`type`, immediately re-extract that cell, and sync the remaining documents in one click.
 - **Any OpenAI-compatible LLM**: Works with Ollama, DeepSeek, OpenAI, Gemini, or any `/v1` OpenAI-compatible endpoint with multi-provider saved profiles and one-click connection testing.
 - **One-line start, zero infra**: Frontend assets are bundled into the Python wheel. Run `uvx citegrid` on Python >= 3.10 with no Node.js, Docker, or database; export to `.xlsx`, `.csv` (UTF-8 BOM), or `.json`.
 
@@ -95,7 +95,7 @@ cd frontend && VITE_DEMO_MODE=true npx vite build --base=/CiteGrid/
 
 ## Roadmap
 
-- **v0.2 (shipped)**: AI schema generation from sample PDF + prompt; independent custom template management with `.citegrid-schema.json` import/export; cross-document incremental batch sync & Stale change detection with human-edit protection; inline field prompt tuning (`✎ Tune`) & instant re-extraction in the review pane.
+- **v0.2 (shipped)**: AI schema generation from sample PDF + prompt; independent custom template management with `.citegrid-schema.json` import/export; cross-document incremental batch sync & Stale change detection with human-edit protection; inline field prompt tuning (`Tune`) & instant re-extraction in the review pane.
 - **v0.3 (planned)**: Drag-to-select PDF regions to backfill cells; nested line-item tables (e.g., invoice rows); Docling engine for scanned PDFs/OCR and complex tables; batch CLI (`citegrid extract ./pdfs -o out.xlsx`).
 - **v1.0 (planned)**: Local SQLite workspace persistence with resume support; community schema template library; MCP Server mode for coding agents (Claude Code, Cursor).
 

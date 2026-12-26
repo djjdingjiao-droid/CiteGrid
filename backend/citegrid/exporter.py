@@ -15,8 +15,8 @@ from openpyxl.utils import get_column_letter
 from citegrid.schemas import Citation, ExportDocument, ExportFieldResult, ExportRequest, Lang, SchemaField
 
 LOW_CONFIDENCE_THRESHOLD = 0.80
-# Strip ASCII control characters rejected by openpyxl XML writer
-_ILLEGAL_XLSX_CHARS_RE = re.compile(r"[\x00-\x08\x0b-\x0c\x0e-\x1f]")
+# Strip characters rejected by the XLSX XML writer
+_ILLEGAL_XLSX_CHARS_RE = re.compile(r"[\x00-\x08\x0b-\x0c\x0e-\x1f\ufffe\uffff]")
 
 _HEADER_FILL = PatternFill(start_color="E2E8F0", end_color="E2E8F0", fill_type="solid")
 _HEADER_FONT = Font(bold=True)
@@ -92,12 +92,13 @@ def export_to_xlsx(req: ExportRequest) -> bytes:
     # Header row
     for col_idx, header in enumerate(headers, start=1):
         cell = ws.cell(row=1, column=col_idx, value=_sanitize_xlsx_str(header))
+        cell.data_type = "s"
         cell.font = _HEADER_FONT
         cell.fill = _HEADER_FILL
 
     # Data rows
     for row_idx, doc in enumerate(docs, start=2):
-        ws.cell(row=row_idx, column=1, value=_sanitize_xlsx_str(doc.filename))
+        ws.cell(row=row_idx, column=1, value=_sanitize_xlsx_str(doc.filename)).data_type = "s"
         col_cursor = 2
         for schema_field in req.fields_schema:
             field_res = doc.fields.get(schema_field.key)
@@ -106,6 +107,9 @@ def export_to_xlsx(req: ExportRequest) -> bytes:
                 column=col_cursor,
                 value=_format_tabular_value(field_res.value if field_res else None, for_xlsx=True),
             )
+            # Extracted text is data, even if openpyxl infers a formula or an error.
+            if isinstance(val_cell.value, str):
+                val_cell.data_type = "s"
             if _is_low_confidence_cell(field_res):
                 val_cell.fill = _WARN_FILL
             col_cursor += 1

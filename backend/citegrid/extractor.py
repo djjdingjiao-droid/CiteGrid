@@ -97,25 +97,21 @@ def _get_llm_timeout_sec() -> float:
         return DEFAULT_LLM_TIMEOUT_SEC
     try:
         val = float(raw)
-        return val if val > 0 else DEFAULT_LLM_TIMEOUT_SEC
+        return val if math.isfinite(val) and val > 0 else DEFAULT_LLM_TIMEOUT_SEC
     except ValueError:
         return DEFAULT_LLM_TIMEOUT_SEC
 
 
 def resolve_llm_credentials(llm_config: LLMConfig) -> tuple[str, str]:
-    """Resolve `(base_url, api_key)` with safe non-empty fallback to `"ollama"` to prevent OpenAI SDK init crashes."""
-    resolved_key = (
-        (llm_config.api_key or "").strip()
-        or (os.getenv("CITEGRID_API_KEY") or "").strip()
-        or (os.getenv("OPENAI_API_KEY") or "").strip()
-        or DEFAULT_API_KEY_FALLBACK
-    )
-    resolved_base_url = (
-        (llm_config.base_url or "").strip()
-        or (os.getenv("CITEGRID_BASE_URL") or "").strip()
-        or DEFAULT_BASE_URL
-    )
-    return resolved_base_url, resolved_key
+    """Keep server-side credentials scoped to the server's configured endpoint."""
+    configured = (os.getenv("CITEGRID_BASE_URL") or "").strip() or DEFAULT_BASE_URL
+    base_url = llm_config.base_url.strip() or configured
+    key = (llm_config.api_key or "").strip()
+    if not key and base_url.rstrip("/") == configured.rstrip("/"):
+        key = (os.getenv("CITEGRID_API_KEY") or "").strip() or (os.getenv("OPENAI_API_KEY") or "").strip()
+    elif not key and base_url.rstrip("/") == "https://api.openai.com/v1":
+        key = (os.getenv("OPENAI_API_KEY") or "").strip()
+    return base_url, key or DEFAULT_API_KEY_FALLBACK
 
 
 def create_openai_client(llm_config: LLMConfig, timeout_sec: float | None = None) -> AsyncOpenAI:
@@ -178,8 +174,8 @@ def truncate_blocks_by_page(
             if kept_blocks and (used_chars + sep_chars + len(line) > limit):
                 break
             if not kept_blocks and len(line) > limit:
-                prefix = f"[{blk.block_id}|p{blk.page}] "
-                allowed_text_len = max(1, limit - len(prefix))
+                prefix_len = len(line) - len(blk.text)
+                allowed_text_len = max(1, limit - prefix_len)
                 kept_blocks.append(blk.model_copy(update={"text": blk.text[:allowed_text_len]}))
                 break
             kept_blocks.append(blk)
@@ -283,18 +279,18 @@ def _map_upstream_exception(exc: Exception, timeout_sec: float) -> CiteGridError
         return exc
     if isinstance(exc, (APITimeoutError, httpx.TimeoutException, asyncio.TimeoutError, TimeoutError)):
         timeout_label = int(timeout_sec) if float(timeout_sec).is_integer() else timeout_sec
-        return CiteGridError(504, "LLM_TIMEOUT", f"模型调用超时（超过 {timeout_label} 秒）：{exc}")
+        return CiteGridError(504, "LLM_TIMEOUT", f"模型调用超时（超过 {timeout_label} 秒）")
     if isinstance(exc, APIStatusError):
         status = exc.status_code
         hint = "，API Key 无效或未授权" if status in (401, 403) else ""
         return CiteGridError(
             502,
             "LLM_UPSTREAM_ERROR",
-            f"模型接口返回错误（HTTP {status}{hint}）：{exc.message}",
+            f"模型接口返回错误（HTTP {status}{hint}）",
         )
     if isinstance(exc, (APIConnectionError, OpenAIError, httpx.HTTPError)):
-        return CiteGridError(502, "LLM_UPSTREAM_ERROR", f"模型接口调用失败：{exc}")
-    return CiteGridError(502, "LLM_UPSTREAM_ERROR", f"模型调用异常：{exc}")
+        return CiteGridError(502, "LLM_UPSTREAM_ERROR", "模型接口调用失败")
+    return CiteGridError(502, "LLM_UPSTREAM_ERROR", "模型调用异常")
 
 
 async def call_chat_completion(
@@ -428,7 +424,7 @@ def _parse_confidence(raw_conf: Any) -> float:
         return 0.5
     try:
         conf = float(raw_conf)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0.5
     if not math.isfinite(conf):
         return 0.5
@@ -517,7 +513,7 @@ def verify_value_against_blocks(
 
     if field_type == "Number":
         assert isinstance(value, (int, float))
-        return _verify_number_value(value, cited_raw)
+        return any(_verify_number_value(value, block.text) for block in cited_blocks)
 
     if field_type == "Date":
         assert isinstance(value, str)

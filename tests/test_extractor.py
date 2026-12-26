@@ -25,6 +25,7 @@ from citegrid.extractor import (
     create_openai_client,
     resolve_llm_credentials,
     truncate_blocks_by_page,
+    verify_value_against_blocks,
 )
 from citegrid.schemas import Block, LLMConfig, SchemaField
 
@@ -721,3 +722,36 @@ def test_prompt_includes_spatial_coords_and_custom_field_label():
     assert "[B97|p2] @0.08,0.42 下沉式商业广场" in prompt
     assert "@x,y" in SYSTEM_PROMPT
 
+
+def test_environment_credentials_stay_with_configured_endpoint(monkeypatch):
+    monkeypatch.setenv("CITEGRID_BASE_URL", "https://model.example/v1/")
+    monkeypatch.setenv("CITEGRID_API_KEY", "test-server-key")
+    monkeypatch.setenv("OPENAI_API_KEY", "test-provider-key")
+    local = LLMConfig(model="local", base_url="http://localhost:11434/v1")
+    assert resolve_llm_credentials(local)[1] == "ollama"
+    same = LLMConfig(model="remote", base_url="https://model.example/v1")
+    assert resolve_llm_credentials(same)[1] == "test-server-key"
+    other = LLMConfig(model="custom", base_url="https://other.example/v1", api_key="own-key")
+    assert resolve_llm_credentials(other)[1] == "own-key"
+
+
+def test_number_verification_keeps_distinct_blocks_separate():
+    blocks = [
+        Block(block_id=f"B{i}", page=1, text=text, bbox=(0, 0, 1, 1))
+        for i, text in enumerate(["10", "20"], start=1)
+    ]
+    assert verify_value_against_blocks(20, "Number", blocks)
+    assert not verify_value_against_blocks(1020, "Number", blocks)
+
+
+def test_first_oversized_block_counts_coordinate_prefix():
+    block = Block(block_id="B1", page=1, text="x" * 500, bbox=(0, 0, 1, 1))
+    kept, warnings = truncate_blocks_by_page([block], max_chars=64)
+    assert warnings[0].code == "DOC_TRUNCATED"
+    assert len(extractor.format_block_line(kept[0])) == 64
+
+
+def test_upstream_error_does_not_echo_provider_body():
+    mapped = extractor._map_upstream_exception(ValueError("private response text"), 20)
+    assert mapped.code == "LLM_UPSTREAM_ERROR"
+    assert "private response text" not in mapped.message

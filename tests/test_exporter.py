@@ -190,3 +190,21 @@ def test_export_invalid_request_returns_400_unified_error(client: TestClient):
     assert resp.status_code == 400
     body = resp.json()
     assert body["error"]["code"] == "INVALID_REQUEST"
+
+
+def test_xlsx_keeps_formula_like_text_and_excel_error_literals(client: TestClient):
+    payload = _sample_export_payload(include_citations=False)
+    payload["schema"][0]["label"] = "=1+2"
+    doc = payload["documents"][0]
+    doc["filename"] = "=estimate.pdf"
+    doc["fields"]["title"]["value"] = "=1+3"
+    doc["fields"]["dataset"]["value"] = ["=test", "text"]
+    doc["fields"]["note"] = {"value": "#N/A"}
+    response = client.post("/api/export", json=payload)
+    sheet = load_workbook(io.BytesIO(response.content)).active
+    for address, expected in {
+        "B1": "=1+2", "A2": "=estimate.pdf", "B2": "=1+3", "C2": "=test; text", "E2": "#N/A",
+    }.items():
+        assert sheet[address].value == expected
+        assert sheet[address].data_type == "s"
+    assert sheet["D2"].data_type == "n"

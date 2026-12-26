@@ -10,7 +10,7 @@ from openai import APIStatusError
 import pytest
 
 import citegrid.app as app_module
-from citegrid.schemas import CiteGridError, LLMConfig, TestLLMResponse
+from citegrid.schemas import CiteGridError, LLMConfig, TestLLMResponse as ProbeResponse
 
 
 def _make_status_error(status_code: int, message: str) -> APIStatusError:
@@ -96,7 +96,7 @@ def test_test_llm_retries_with_max_completion_tokens(client: TestClient, monkeyp
 
 
 def test_test_llm_maps_401_to_502_error_contract(client: TestClient, monkeypatch: pytest.MonkeyPatch):
-    async def fake_probe(llm_config: LLMConfig) -> TestLLMResponse:
+    async def fake_probe(llm_config: LLMConfig) -> ProbeResponse:
         raise CiteGridError(502, "LLM_UPSTREAM_ERROR", "模型接口返回错误（HTTP 401，API Key 无效或未授权）：bad key")
 
     monkeypatch.setattr(app_module, "test_llm_connection", fake_probe)

@@ -143,15 +143,17 @@ export function PdfPage({
         <div className="bbox-layer">
           {fieldBoxes.map((fb, i) => {
             const isActive = fb.key === activeFieldKey;
-            const flipBottom = fb.citation.bbox[1] < 0.045;
+            const [left, top, right] = fb.citation.bbox;
+            const alignRight = left > 0.5;
+            const flipBottom = top * height * zoom < 30;
             const suffix = fb.boxCount > 1 ? ` (${fb.boxIndex + 1}/${fb.boxCount})` : "";
             const pct = Math.round(fb.confidence * 100);
             return (
               <div
                 key={`${fb.key}-${fb.citation.block_id}-${i}`}
                 role="button"
-                tabIndex={0}
-                data-page={pageNumber}
+                tabIndex={focusOnly && !isActive ? -1 : 0}
+                aria-hidden={focusOnly && !isActive}
                 data-key={fb.key}
                 data-box-index={fb.boxIndex}
                 className={`bbox-rect${isActive ? " active" : ""}${fb.warn ? " warn-box" : ""}${flipBottom ? " tag-bottom" : ""}`}
@@ -168,9 +170,14 @@ export function PdfPage({
                   }
                 }}
               >
-                <span className="bbox-tag">
-                  {fb.label}
-                  {suffix} · {pct}%
+                <span
+                  className="bbox-tag"
+                  style={{
+                    maxWidth: Math.min(width * zoom * (alignRight ? right : 1 - left), 260),
+                    ...(alignRight ? { left: "auto", right: -2 } : {}),
+                  }}
+                >
+                  <span>{fb.label}{suffix}</span> · {pct}%
                 </span>
               </div>
             );

@@ -1,3 +1,4 @@
+import { Icon } from "./Icon";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   countNeedsReview,
@@ -40,6 +41,7 @@ interface Props {
   extractingFieldsByDoc: Record<string, string[]>;
   pendingSyncBanner: PendingSchemaSyncBanner | null;
   failedIncremental: FailedIncrementalBatch | null;
+  onOpenSchema: () => void;
   onChangeView: (mode: DataViewMode) => void;
   onToggleFilterWarnings: () => void;
   onJumpNextWarning: () => void;
@@ -84,6 +86,7 @@ export function DataPane({
   extractingFieldsByDoc,
   pendingSyncBanner,
   failedIncremental,
+  onOpenSchema,
   onChangeView,
   onToggleFilterWarnings,
   onJumpNextWarning,
@@ -206,22 +209,20 @@ export function DataPane({
   return (
     <section id="data-pane" className="data-pane" aria-label={t("data.aria")}>
       <div className="pane-header">
-        <div className="segmented" role="tablist" aria-label={t("data.view.aria")}>
+        <div className="view-tabs" role="group" aria-label={t("data.view.aria")}>
           <button
-            role="tab"
-            aria-selected={viewMode === "form"}
+            aria-pressed={viewMode === "form"}
             className={viewMode === "form" ? "active" : ""}
             onClick={() => onChangeView("form")}
           >
-            {t("data.view.form")}
+            <Icon name="review" /> {t("data.view.form")}
           </button>
           <button
-            role="tab"
-            aria-selected={viewMode === "grid"}
+            aria-pressed={viewMode === "grid"}
             className={viewMode === "grid" ? "active" : ""}
             onClick={() => onChangeView("grid")}
           >
-            {t("data.view.grid")}
+            <Icon name="table" /> {t("data.view.grid")}
           </button>
         </div>
 
@@ -232,7 +233,7 @@ export function DataPane({
               {t("side.extractCancel")}
             </button>
           ) : (
-            canReextract && (
+            canReextract && (activeDoc.status !== "parsed" || hasExtractedFields || viewMode === "grid") && (
               <>
                 {syncableFields.length > 0 && (
                   <button
@@ -257,11 +258,12 @@ export function DataPane({
                   </button>
                 )}
                 <button
-                  className="btn btn-sm"
+                  className="btn btn-sm reextract-trigger"
+                  aria-label={t("data.reextract")}
                   title={t("data.reextract.title")}
                   onClick={() => onExtractDoc(activeDoc.doc_id)}
                 >
-                  {t("data.reextract")}
+                  <Icon name="refresh" /> <span>{t("data.reextract")}</span>
                 </button>
               </>
             )
@@ -304,7 +306,7 @@ export function DataPane({
         <div className="sync-action-banner" role="region" aria-live="polite">
           <div className="sync-banner-top">
             <span className="sync-banner-icon" aria-hidden>
-              ✨
+              <Icon name="refresh" />
             </span>
             <div className="sync-banner-text">
               {pendingSyncBanner.source === "inline"
@@ -415,7 +417,17 @@ export function DataPane({
 
       {viewMode === "form" ? (
         <>
-          <div className="sub-bar">
+          {activeDoc?.status === "parsed" && !hasExtractedFields ? (
+            <div className="sub-bar">
+              <span>{t("data.empty.parsed", { pages: activeDoc.page_count, blocks: activeDoc.blocks.length })}</span>
+              <button className="btn btn-sm btn-ghost" onClick={onJumpNextWarning}>
+                <Icon name="next" /> {t("data.nextReview")}
+              </button>
+              <button className="btn btn-primary" disabled={!canExtract} onClick={() => onExtractDoc(activeDoc.doc_id)}>
+                <Icon name="extract" /> {t("data.startExtract")}
+              </button>
+            </div>
+          ) : activeDoc && <div className="sub-bar">
             <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
               <button
                 className={`btn btn-sm btn-toggle${filterWarningsOnly ? " active" : ""}`}
@@ -423,24 +435,24 @@ export function DataPane({
                 disabled={!activeDoc}
                 onClick={onToggleFilterWarnings}
               >
-                {t("data.filterReview", { n: warnCount })}
+                <Icon name="filter" size={14} /> {t("data.filterReview", { n: warnCount })}
               </button>
               <button
                 className="btn btn-sm"
                 disabled={docs.length === 0}
                 onClick={onJumpNextWarning}
               >
-                {t("data.nextReview")}
+                <Icon name="next" /> {t("data.nextReview")}
               </button>
             </div>
-            <span className="sub-bar-hint">{t("data.shortcutHint")}</span>
-          </div>
+            <span className="sub-bar-hint keyboard-hint">{t("data.shortcutHint")}</span>
+          </div>}
 
           <div className="data-body">
-            {!activeDoc ? (
-              <div className="data-empty">{t("data.empty.noDoc")}</div>
-            ) : schema.length === 0 ? (
+            {schema.length === 0 ? (
               <div className="data-empty">{t("data.empty.noSchema")}</div>
+            ) : !activeDoc || (activeDoc.status === "parsed" && !hasExtractedFields) ? (
+              <SchemaPreview schema={schema} templateName={templateName} onOpenSchema={onOpenSchema} />
             ) : activeDoc.status === "parsing" ? (
               <div className="data-empty">
                 <span className="spinner" aria-hidden /> {t("data.empty.parsing")}
@@ -459,26 +471,10 @@ export function DataPane({
                   </button>
                 )}
               </div>
-            ) : activeDoc.status === "parsed" && Object.keys(activeDoc.fields).length === 0 ? (
-              <div className="data-empty">
-                <p>
-                  {t("data.empty.parsed", {
-                    pages: activeDoc.page_count,
-                    blocks: activeDoc.blocks.length,
-                  })}
-                </p>
-                <button
-                  className="btn btn-primary"
-                  disabled={!canExtract}
-                  onClick={() => onExtractDoc(activeDoc.doc_id)}
-                >
-                  {t("data.startExtract")}
-                </button>
-              </div>
             ) : (
               <>
                 <div className={`tip-banner${warnCount > 0 ? " warn" : ""}`}>
-                  <span aria-hidden>{warnCount > 0 ? "⚠️" : "🎯"}</span>
+                  <Icon name="info" />
                   <div>{warnCount > 0 ? t("data.banner.warn") : t("data.banner.tip")}</div>
                 </div>
 
@@ -559,7 +555,7 @@ export function DataPane({
                                       openTuneEditor(col);
                                     }}
                                   >
-                                    {t("data.field.tune")}
+                                    <Icon name="edit" size={13} /> {t("data.field.tune")}
                                   </button>
                                   <button
                                     type="button"
@@ -575,7 +571,7 @@ export function DataPane({
                                     {isFieldExtracting ? (
                                       <span className="spinner" aria-hidden />
                                     ) : (
-                                      "↻"
+                                      <Icon name="refresh" size={14} />
                                     )}
                                   </button>
                                 </>
@@ -672,7 +668,7 @@ export function DataPane({
                               {needsReview ? (
                                 <>
                                   <span className="field-warn-text">
-                                    ⚠ {f.warning || t("data.field.needsReviewPct", { pct: Math.round(f.confidence * 100) })}
+                                    {f.warning || t("data.field.needsReviewPct", { pct: Math.round(f.confidence * 100) })}
                                   </span>
                                   <button
                                     type="button"
@@ -769,8 +765,8 @@ export function DataPane({
         </>
       )}
 
-      <div className="data-footer">
-        <div className="cite-status">
+      {activeDoc && <div className="data-footer">
+        <div className="cite-status" title={activeField?.citations.map((c) => formatBBox(c.bbox)).join(" · ")}>
           {activeField && activeField.citations.length > 0
             ? t("data.cite.footer", {
                 pages: activeCiteSummary.pages,
@@ -784,16 +780,40 @@ export function DataPane({
             {activeDoc?.verified ? t("data.verify.unmark") : t("data.verify.mark")}
           </button>
           <button
-            className="btn btn-ok"
+            className="btn btn-primary"
             disabled={!activeDoc}
             title={t("data.verify.nextTitle")}
             onClick={onApproveAndNext}
           >
-            {t("data.verify.next")} <kbd>⌘↵</kbd>
+            <Icon name="check" /> {t("data.verify.next")} <kbd>⌘↵</kbd>
           </button>
         </div>
-      </div>
+      </div>}
     </section>
+  );
+}
+
+function SchemaPreview({ schema, templateName, onOpenSchema }: Pick<Props, "schema" | "templateName" | "onOpenSchema">) {
+  const { t } = useI18n();
+  return (
+    <div className="schema-preview">
+      <div className="preview-heading">
+        <h2>{t("data.preview", { name: templateName, n: schema.length })}</h2>
+        <button className="btn btn-sm" onClick={onOpenSchema}>
+          <Icon name="edit" size={14} /> {t("data.preview.edit")}
+        </button>
+      </div>
+      <ol>
+        {schema.map((field, index) => (
+          <li key={field.key}>
+            <span className="preview-index">{String(index + 1).padStart(2, "0")}</span>
+            <div><strong>{field.label}</strong>{field.desc && <p>{field.desc}</p>}</div>
+            <span className="field-type">{field.type}</span>
+          </li>
+        ))}
+      </ol>
+      <p className="preview-hint"><Icon name="info" /> {t("data.preview.hint")}</p>
+    </div>
   );
 }
 

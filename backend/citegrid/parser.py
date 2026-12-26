@@ -124,7 +124,7 @@ def parse_pdf(source: bytes | str | Path) -> ParsedPdfResult:
                 )
             )
 
-            page_dict = page.get_text("dict")
+            page_dict = page.get_text("dict", flags=pymupdf.TEXTFLAGS_DICT & ~pymupdf.TEXT_PRESERVE_IMAGES)
             page_lines: list[tuple[str, BBox]] = []
 
             for raw_block in page_dict.get("blocks", []):
@@ -178,7 +178,7 @@ def parse_pdf(source: bytes | str | Path) -> ParsedPdfResult:
                 warnings.append(
                     WarningItem(
                         code="NO_TEXT_LAYER",
-                        message=f"第 {page_num} 页无文字层（可能是扫描件），v0.2 将支持 OCR",
+                        message=f"第 {page_num} 页无文字层（可能是扫描件），暂不支持 OCR",
                         pages=[page_num],
                     )
                 )

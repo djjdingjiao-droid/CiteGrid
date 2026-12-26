@@ -1,3 +1,4 @@
+import { Icon } from "./Icon";
 import { useEffect, useState } from "react";
 import { IS_DEMO_MODE } from "../config";
 import { inferProviderLabel } from "../fieldUtils";
@@ -14,7 +15,7 @@ function initialTheme(): Theme {
   } catch {
     /* ignore */
   }
-  return "dark";
+  return "light";
 }
 
 interface Props {
@@ -75,38 +76,7 @@ export function TopBar({
     <header className="topbar">
       <div className="topbar-left">
         <div className="brand">
-          <svg
-            className="brand-logo"
-            viewBox="0 0 128 128"
-            fill="none"
-            aria-hidden="true"
-          >
-            <defs>
-              <linearGradient id="brand-cg-bg" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#3cb8f6" />
-                <stop offset="50%" stopColor="#5092f3" />
-                <stop offset="100%" stopColor="#666ef3" />
-              </linearGradient>
-              <radialGradient id="brand-cg-glow" cx="75" cy="53" r="19" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stopColor="#bae6fd" stopOpacity="0.85" />
-                <stop offset="55%" stopColor="#7dd3fc" stopOpacity="0.32" />
-                <stop offset="100%" stopColor="#7dd3fc" stopOpacity="0" />
-              </radialGradient>
-            </defs>
-            <rect width="128" height="128" rx="30" fill="url(#brand-cg-bg)" />
-            <circle cx="75" cy="53" r="19" fill="url(#brand-cg-glow)" />
-            <path
-              d="M99 48V37C99 31.7533 94.7467 27.5 89.5 27.5H38.5C33.2533 27.5 29 31.7533 29 37V91C29 96.2467 33.2533 100.5 38.5 100.5H89.5C94.7467 100.5 99 96.2467 99 91V80"
-              stroke="#ffffff"
-              strokeWidth="11"
-              strokeLinecap="butt"
-              strokeLinejoin="round"
-            />
-            <rect x="45" y="45" width="16" height="16" rx="3.5" fill="#ffffff" />
-            <rect x="45" y="67" width="16" height="16" rx="3.5" fill="#ffffff" />
-            <rect x="67" y="67" width="16" height="16" rx="3.5" fill="#ffffff" />
-            <rect x="67" y="45" width="16" height="16" rx="3.5" fill="#dff7ff" />
-          </svg>
+          <img className="brand-logo" src={import.meta.env.BASE_URL + "favicon.svg"} alt="" />
           <span className="brand-title">{t("app.name")}</span>
           <span className="badge-ver">{t("app.version")}</span>
           {IS_DEMO_MODE && (
@@ -132,6 +102,7 @@ export function TopBar({
           </div>
         ) : (
           <div className="topbar-tpl-controls">
+            <span className="template-label">{t("top.template.label")}</span>
             <select
               className="select-control template-select"
               value={activeTemplateId}
@@ -168,12 +139,12 @@ export function TopBar({
 
             <button
               type="button"
-              className="schema-pill-btn"
+              className="btn btn-ghost schema-pill-btn" aria-label={t("top.schemaPill.title")}
               disabled={templateLoading || templates.length === 0}
               title={t("top.schemaPill.title")}
               onClick={onOpenSchemaModal}
             >
-              <span aria-hidden="true">🧩</span>
+              <Icon name="schema" />
               <span className="schema-pill-label topbar-hide-narrow">{t("top.schema")}</span>
               <span className="schema-pill-count">{activeFieldCount}</span>
               {isSchemaCustomized && (
@@ -191,43 +162,29 @@ export function TopBar({
       <div className="topbar-actions">
         <button
           type="button"
-          className="btn btn-model-trigger"
+          className="btn btn-ghost btn-model-trigger" aria-label={modelLabel}
           title={`${t("top.model.title")}: ${modelLabel}`}
           onClick={onOpenModelModal}
         >
-          <span aria-hidden>⚡</span>
+          <Icon name="model" />
           <span className="model-trigger-label">{modelLabel}</span>
         </button>
 
+        <div className="divider-v" />
         <button
           type="button"
-          className="btn btn-primary"
-          disabled={!canExport}
-          title={t("top.export.title")}
-          onClick={onOpenExportModal}
-        >
-          <span aria-hidden>⬇</span>
-          <span>{t("top.export")}</span>
-        </button>
-
-        <button
-          type="button"
-          className={`btn${IS_DEMO_MODE ? " btn-local-highlight" : " btn-ghost"}`}
+          className="icon-btn" aria-label={t("top.local")}
           title={t("top.local.title")}
           onClick={onOpenLocalModal}
         >
-          <span aria-hidden>⌘</span>
-          <span className="topbar-hide-narrow">{t("top.local")}</span>
+          <Icon name="terminal" size={18} />
         </button>
 
-        <a className="btn btn-star" href={GITHUB_URL} target="_blank" rel="noopener noreferrer" title={t("top.star.title")}>
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden>
-            <path d="M8 .25a.75.75 0 0 1 .673.418l1.882 3.815 4.21.612a.75.75 0 0 1 .416 1.279l-3.046 2.97.719 4.192a.751.751 0 0 1-1.088.791L8 12.347l-3.766 1.98a.75.75 0 0 1-1.088-.79l.72-4.194L.818 6.374a.75.75 0 0 1 .416-1.28l4.21-.611L7.327.668A.75.75 0 0 1 8 .25Z" />
-          </svg>
-          <span className="topbar-hide-narrow">{t("top.star")}</span>
+        <a className="icon-btn btn-star" aria-label={t("top.star.title")} href={GITHUB_URL} target="_blank" rel="noopener noreferrer" title={t("top.star.title")}>
+          <Icon name="star" size={18} />
         </a>
 
-        <div className="segmented lang-switch" role="group" aria-label={t("top.lang.title")} title={t("top.lang.title")}>
+        <div className="lang-switch" role="group" aria-label={t("top.lang.title")} title={t("top.lang.title")}>
           <button className={lang === "en" ? "active" : ""} aria-pressed={lang === "en"} onClick={() => setLang("en")}>
             EN
           </button>
@@ -242,7 +199,17 @@ export function TopBar({
           title={t("top.theme.title")}
           aria-label={t("top.theme.aria")}
         >
-          {theme === "dark" ? "☀" : "☾"}
+          <Icon name={theme === "dark" ? "sun" : "moon"} size={18} />
+        </button>
+        <button
+          type="button"
+          className="btn btn-primary export-trigger" aria-label={t("top.export")}
+          disabled={!canExport}
+          title={t("top.export.title")}
+          onClick={onOpenExportModal}
+        >
+          <Icon name="download" />
+          <span>{t("top.export")}</span>
         </button>
       </div>
     </header>

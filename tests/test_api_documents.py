@@ -107,7 +107,7 @@ def test_upload_scanned_pdf_returns_200_with_no_text_layer_warning(client: TestC
     assert body["warnings"] == [
         {
             "code": "NO_TEXT_LAYER",
-            "message": "第 1 页无文字层（可能是扫描件），v0.2 将支持 OCR",
+            "message": "第 1 页无文字层（可能是扫描件），暂不支持 OCR",
             "pages": [1],
         }
     ]
@@ -158,3 +158,10 @@ def test_upload_error_contracts_400_413_415_422(client: TestClient, monkeypatch:
     )
     assert r_413.status_code == 413
     assert r_413.json()["error"]["code"] == "FILE_TOO_LARGE"
+
+
+@pytest.mark.parametrize("invalid_limit", ["NaN", "inf", "1e308", "1e-12"])
+def test_invalid_upload_limit_uses_default(client: TestClient, monkeypatch, invalid_limit):
+    monkeypatch.setenv("CITEGRID_MAX_UPLOAD_MB", invalid_limit)
+    response = client.post("/api/documents", files={"file": ("valid.pdf", make_invoice_pdf_bytes())})
+    assert response.status_code == 200

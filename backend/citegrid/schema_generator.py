@@ -71,7 +71,7 @@ def _get_schema_gen_timeout_sec() -> float:
         return DEFAULT_SCHEMA_GEN_TIMEOUT_SEC
     try:
         val = float(raw)
-        return val if val > 0 else DEFAULT_SCHEMA_GEN_TIMEOUT_SEC
+        return val if math.isfinite(val) and val > 0 else DEFAULT_SCHEMA_GEN_TIMEOUT_SEC
     except ValueError:
         return DEFAULT_SCHEMA_GEN_TIMEOUT_SEC
 

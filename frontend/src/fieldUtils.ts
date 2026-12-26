@@ -471,6 +471,7 @@ export function saveSessionSnapshot(
   activeTemplateId: string,
   activeDocId: string | null,
   docs: DocState[],
+  pendingRecovery: PersistedDocSnapshot[] = [],
 ): void {
   try {
     const persisted = docs
@@ -488,6 +489,7 @@ export function saveSessionSnapshot(
         warnings: d.warnings.filter((w) => w.code !== "NO_TEXT_LAYER"),
       }));
 
+    persisted.push(...pendingRecovery);
     if (persisted.length === 0) {
       localStorage.removeItem(SESSION_DOCS_STORAGE_KEY);
       return;

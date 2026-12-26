@@ -44,11 +44,68 @@ async function request(input: string, init?: RequestInit): Promise<Response> {
   return res;
 }
 
+/** 将 64 MB 以内的本地文件先读入内存 Blob 再上传，绕开浏览器网络进程沙盒对受限路径的 ERR_ACCESS_DENIED / ERR_UPLOAD_FILE_CHANGED。 */
+const MAX_UPLOAD_BUFFER_BYTES = 64 * 1024 * 1024;
+const BACKEND_PROBE_TIMEOUT_MS = 3000;
+
+async function prepareUploadPayload(file: File, signal?: AbortSignal): Promise<Blob> {
+  if (signal?.aborted) throw new ApiError("ABORTED", "aborted");
+  try {
+    if (file.size <= MAX_UPLOAD_BUFFER_BYTES) {
+      const buf = await file.arrayBuffer();
+      if (signal?.aborted) throw new ApiError("ABORTED", "aborted");
+      return new Blob([buf], { type: file.type || "application/pdf" });
+    }
+    // 超大文件不整体读入内存，仅探测首字节以确认浏览器具备本地读取权限
+    await file.slice(0, 1).arrayBuffer();
+    if (signal?.aborted) throw new ApiError("ABORTED", "aborted");
+    return file;
+  } catch (e) {
+    if (e instanceof ApiError) throw e;
+    if (signal?.aborted || (e instanceof DOMException && e.name === "AbortError")) {
+      throw new ApiError("ABORTED", "aborted");
+    }
+    throw new ApiError("FILE_READ_FAILED", "file read failed");
+  }
+}
+
+async function isBackendReachable(signal?: AbortSignal): Promise<boolean> {
+  if (signal?.aborted) return false;
+  const probeCtrl = new AbortController();
+  const onParentAbort = () => probeCtrl.abort();
+  signal?.addEventListener("abort", onParentAbort, { once: true });
+  const timer = setTimeout(() => probeCtrl.abort(), BACKEND_PROBE_TIMEOUT_MS);
+  try {
+    const res = await fetch("/api/documents", {
+      method: "GET",
+      cache: "no-store",
+      signal: probeCtrl.signal,
+    });
+    return res.ok;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", onParentAbort);
+  }
+}
+
 export async function uploadDocument(file: File, signal?: AbortSignal): Promise<ParseResponse> {
+  const payload = await prepareUploadPayload(file, signal);
   const form = new FormData();
-  form.append("file", file);
-  const res = await request("/api/documents", { method: "POST", body: form, signal });
-  return (await res.json()) as ParseResponse;
+  form.append("file", payload, file.name);
+  try {
+    const res = await request("/api/documents", { method: "POST", body: form, signal });
+    return (await res.json()) as ParseResponse;
+  } catch (e) {
+    if (e instanceof ApiError && e.code === "NETWORK_ERROR") {
+      if (await isBackendReachable(signal)) {
+        throw new ApiError("UPLOAD_BLOCKED", "upload blocked");
+      }
+      if (signal?.aborted) throw new ApiError("ABORTED", "aborted");
+    }
+    throw e;
+  }
 }
 
 export async function fetchSessionDocuments(signal?: AbortSignal): Promise<SessionDocumentsResponse> {

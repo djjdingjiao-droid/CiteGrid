@@ -1,4 +1,5 @@
-import { useRef, useState } from "react";
+import { Icon } from "./Icon";
+import { useState } from "react";
 import { IS_DEMO_MODE } from "../config";
 import { countNeedsReview } from "../fieldUtils";
 import { useI18n } from "../i18n";
@@ -19,7 +20,7 @@ interface Props {
   onChangeFilter: (filterId: string) => void;
   onSelectDemoTemplate: (templateId: string) => void;
   onChangeDocTemplate: (docId: string, templateId: string) => void;
-  onAddFiles: (files: FileList | File[]) => void;
+  onImport: () => void;
   onRemove: (id: string) => void;
   onRetry: (id: string) => void;
   onExtractAll: () => void;
@@ -41,7 +42,7 @@ export function Sidebar({
   onChangeFilter,
   onSelectDemoTemplate,
   onChangeDocTemplate,
-  onAddFiles,
+  onImport,
   onRemove,
   onRetry,
   onExtractAll,
@@ -49,7 +50,6 @@ export function Sidebar({
   onOpenLocalModal,
 }: Props) {
   const { lang, t, err, warn } = useI18n();
-  const inputRef = useRef<HTMLInputElement>(null);
   const [overListDrop, setOverListDrop] = useState(false);
 
   const builtinTemplates = templates.filter((tpl) => tpl.builtin !== false);
@@ -90,14 +90,14 @@ export function Sidebar({
   const progressPct = docs.length > 0 ? Math.round((verifiedCount / docs.length) * 100) : 0;
 
   return (
-    <aside className={`sidebar${collapsed ? " collapsed" : ""}`} aria-label={t("side.aria")} aria-hidden={collapsed}>
+    <aside className={`sidebar${collapsed ? " collapsed" : ""}`} aria-label={t("side.aria")} aria-hidden={collapsed} inert={collapsed}>
       <div className="pane-header">
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
           <span className="pane-title">{t("side.title")}</span>
           <span className="pill pill-info">{t("side.count", { n: docs.length })}</span>
         </div>
         <button className="icon-btn" onClick={onToggle} title={t("side.collapse")} aria-label={t("side.collapse")}>
-          ◧
+          <Icon name="sidebar" size={18} />
         </button>
       </div>
 
@@ -141,26 +141,15 @@ export function Sidebar({
             </button>
           </div>
         )}
-        <input
-          ref={inputRef}
-          type="file"
-          accept=".pdf,application/pdf"
-          multiple
-          hidden
-          onChange={(e) => {
-            if (e.target.files) onAddFiles(e.target.files);
-            e.target.value = ""; // 允许重复选择同一文件
-          }}
-        />
         <button
           className="drop-btn"
           style={overListDrop ? { background: "var(--accent-soft)", borderColor: "var(--accent)" } : undefined}
-          onClick={() => (IS_DEMO_MODE ? onOpenLocalModal() : inputRef.current?.click())}
+          onClick={onImport}
           onDragOver={() => setOverListDrop(true)}
           onDragLeave={() => setOverListDrop(false)}
           onDrop={() => setOverListDrop(false)}
         >
-          {t("side.import")}
+          <Icon name="add" /> {t("side.import")}
         </button>
 
         {extractProgress.active ? (
@@ -185,7 +174,7 @@ export function Sidebar({
             disabled={!canExtract || extractable === 0}
             onClick={onExtractAll}
           >
-            {t("side.extractAll")}
+            <Icon name="extract" /> {t("side.extractAll")}
           </button>
         )}
 
@@ -197,66 +186,27 @@ export function Sidebar({
       </div>
 
       {!IS_DEMO_MODE && templates.length > 0 && (
-        <div className="side-filter-bar" role="group" aria-label={t("side.filterAria")}>
-          <button
-            type="button"
-            aria-pressed={filterTemplateId === "all"}
-            className={`side-filter-chip${filterTemplateId === "all" ? " active" : ""}`}
-            onClick={() => onChangeFilter("all")}
-          >
-            <span>{t("side.filterAll")}</span>
-            <span className="side-filter-count">{docs.length}</span>
-          </button>
-
-          {builtinTemplates.length > 0 && (
-            <div className="side-filter-group" role="group" aria-label={t("tpl.group.builtin")}>
-              <span className="side-filter-group-label">{t("tpl.group.builtin")}</span>
-              {builtinTemplates.map((tpl) => {
-                const count = countByTpl[tpl.id] ?? 0;
-                const isSelected = filterTemplateId === tpl.id;
-                return (
-                  <button
-                    key={tpl.id}
-                    type="button"
-                    aria-pressed={isSelected}
-                    className={`side-filter-chip${isSelected ? " active" : ""}`}
-                    onClick={() => onChangeFilter(tpl.id)}
-                  >
-                    <span>{lang === "en" ? tpl.name_en : tpl.name}</span>
-                    <span className="side-filter-count">{count}</span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          {customTemplates.length > 0 && (
-            <div className="side-filter-group" role="group" aria-label={t("tpl.group.custom")}>
-              <span className="side-filter-group-label">{t("tpl.group.custom")}</span>
-              {customTemplates.map((tpl) => {
-                const count = countByTpl[tpl.id] ?? 0;
-                const isSelected = filterTemplateId === tpl.id;
-                return (
-                  <button
-                    key={tpl.id}
-                    type="button"
-                    aria-pressed={isSelected}
-                    className={`side-filter-chip${isSelected ? " active" : ""}`}
-                    onClick={() => onChangeFilter(tpl.id)}
-                  >
-                    <span>{lang === "en" ? tpl.name_en : tpl.name}</span>
-                    <span className="side-filter-count">{count}</span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
+        <label className="queue-filter">
+          <Icon name="filter" size={15} />
+          <select className="select-control" aria-label={t("side.filterAria")} value={filterTemplateId}
+            onChange={(e) => onChangeFilter(e.target.value)}>
+            <option value="all">{t("side.filterAll")} ({docs.length})</option>
+            {[builtinTemplates, customTemplates].map((group, i) => group.length > 0 && (
+              <optgroup key={i} label={t(i ? "tpl.group.custom" : "tpl.group.builtin")}>
+                {group.map((tpl) => (
+                  <option key={tpl.id} value={tpl.id}>
+                    {lang === "en" ? tpl.name_en : tpl.name} ({countByTpl[tpl.id]})
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        </label>
       )}
 
       <div className="doc-list">
         {docs.length === 0 ? (
-          <div className="doc-empty">{t("side.empty")}</div>
+          <div className="doc-empty"><Icon name="files" size={25} />{t("side.empty")}</div>
         ) : visibleDocs.length === 0 ? (
           <div className="doc-empty">{t("side.filterEmpty", { name: activeFilterLabel })}</div>
         ) : null}
@@ -266,20 +216,15 @@ export function Sidebar({
             <div
               key={d.doc_id}
               className={`doc-item${d.doc_id === activeId ? " active" : ""}`}
-              role="button"
-              tabIndex={0}
+              role="group"
+              aria-label={d.filename}
               onClick={() => onSelect(d.doc_id)}
-              onKeyDown={(e) => {
-                if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
-                  e.preventDefault();
-                  onSelect(d.doc_id);
-                }
-              }}
             >
               <div className="doc-item-top">
-                <div className="doc-name filename" title={d.filename}>
+                <Icon name="file" size={17} />
+                <button className="doc-name filename" title={d.filename} aria-current={d.doc_id === activeId}>
                   <span>{d.filename}</span>
-                </div>
+                </button>
                 <button
                   className="doc-del"
                   title={t("side.delete")}
@@ -289,7 +234,7 @@ export function Sidebar({
                     onRemove(d.doc_id);
                   }}
                 >
-                  ✕
+                  <Icon name="close" size={14} />
                 </button>
               </div>
               <div className="doc-meta">
@@ -373,10 +318,10 @@ export function Sidebar({
             {verifiedCount} / {docs.length}
           </strong>
         </div>
-        <div className="progress-bar" role="progressbar" aria-valuenow={progressPct} aria-valuemin={0} aria-valuemax={100}>
+        <div className="progress-bar" role="progressbar" aria-label={t("side.reviewProgress")} aria-valuenow={progressPct} aria-valuemin={0} aria-valuemax={100}>
           <div className="progress-fill" style={{ width: `${progressPct}%` }} />
         </div>
-        <div style={{ fontSize: 11, color: "var(--text-muted)", lineHeight: 1.4 }}>{t("side.privacy")}</div>
+        <div className="privacy-note"><Icon name="lock" size={13} />{t("side.privacy")}</div>
       </div>
     </aside>
   );

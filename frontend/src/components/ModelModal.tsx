@@ -1,3 +1,4 @@
+import { Icon } from "./Icon";
 import { useEffect, useRef, useState } from "react";
 import { ApiError, testLlmConnection } from "../api";
 import { IS_DEMO_MODE } from "../config";
@@ -8,7 +9,6 @@ import { ModalDialog } from "./ModalDialog";
 
 interface ProviderMeta {
   id: LLMProviderId;
-  icon: string;
   labelKey:
     | "model.provider.ollama"
     | "model.provider.deepseek"
@@ -23,7 +23,6 @@ interface ProviderMeta {
 const PROVIDER_META: Record<LLMProviderId, ProviderMeta> = {
   ollama: {
     id: "ollama",
-    icon: "🦙",
     labelKey: "model.provider.ollama",
     baseUrlPlaceholder: "http://localhost:11434/v1",
     modelPlaceholder: "qwen2.5:14b",
@@ -31,7 +30,6 @@ const PROVIDER_META: Record<LLMProviderId, ProviderMeta> = {
   },
   deepseek: {
     id: "deepseek",
-    icon: "🐋",
     labelKey: "model.provider.deepseek",
     baseUrlPlaceholder: "https://api.deepseek.com/v1",
     modelPlaceholder: "deepseek-chat",
@@ -39,7 +37,6 @@ const PROVIDER_META: Record<LLMProviderId, ProviderMeta> = {
   },
   openai: {
     id: "openai",
-    icon: "⚡",
     labelKey: "model.provider.openai",
     baseUrlPlaceholder: "https://api.openai.com/v1",
     modelPlaceholder: "gpt-4o-mini",
@@ -47,7 +44,6 @@ const PROVIDER_META: Record<LLMProviderId, ProviderMeta> = {
   },
   gemini: {
     id: "gemini",
-    icon: "✦",
     labelKey: "model.provider.gemini",
     baseUrlPlaceholder: "https://generativelanguage.googleapis.com/v1beta/openai/",
     modelPlaceholder: "gemini-2.5-flash",
@@ -55,7 +51,6 @@ const PROVIDER_META: Record<LLMProviderId, ProviderMeta> = {
   },
   custom: {
     id: "custom",
-    icon: "🔧",
     labelKey: "model.provider.custom",
     baseUrlPlaceholder: "https://your-endpoint.com/v1",
     modelPlaceholder: "deepseek-v4.1-flash",
@@ -276,9 +271,9 @@ export function ModelModal({ open, store, onClose, onSaveProfile, onSwitchActive
       }
     >
       <div className="tip-banner" style={{ marginBottom: 0 }}>
-        <span aria-hidden>🔒</span>
+        <Icon name="lock" />
         <div>
-          <strong>{t("model.privacyTitle")}</strong>
+          <strong className="privacy-title">{t("model.privacyTitle")}</strong>
           {t("model.privacyDesc")}
         </div>
       </div>
@@ -305,7 +300,6 @@ export function ModelModal({ open, store, onClose, onSaveProfile, onSwitchActive
               }
               onClick={() => handleSelectTab(id)}
             >
-              <span aria-hidden>{meta.icon}</span>
               <span>{t(meta.labelKey)}</span>
               {configured && (
                 <span
@@ -338,15 +332,16 @@ export function ModelModal({ open, store, onClose, onSaveProfile, onSwitchActive
           </label>
           <input
             id="cfg-base-url"
+            aria-invalid={Boolean(errors.base_url)}
+            aria-describedby={errors.base_url ? "error-base_url" : undefined}
             className={`modal-input${errors.base_url ? " has-error" : ""}`}
             type="url"
             autoComplete="off"
             value={currentDraft.base_url}
             placeholder={currentMeta.baseUrlPlaceholder}
-            aria-invalid={Boolean(errors.base_url)}
             onChange={(e) => updateDraftField("base_url", e.target.value)}
           />
-          {errors.base_url && <span className="field-error-text">{errors.base_url}</span>}
+          {errors.base_url && <span id="error-base_url" className="field-error-text">{errors.base_url}</span>}
         </div>
 
         <div className="form-field">
@@ -355,15 +350,16 @@ export function ModelModal({ open, store, onClose, onSaveProfile, onSwitchActive
           </label>
           <input
             id="cfg-model-name"
+            aria-invalid={Boolean(errors.model)}
+            aria-describedby={errors.model ? "error-model" : undefined}
             className={`modal-input${errors.model ? " has-error" : ""}`}
             type="text"
             autoComplete="off"
             value={currentDraft.model}
             placeholder={currentMeta.modelPlaceholder}
-            aria-invalid={Boolean(errors.model)}
             onChange={(e) => updateDraftField("model", e.target.value)}
           />
-          {errors.model && <span className="field-error-text">{errors.model}</span>}
+          {errors.model && <span id="error-model" className="field-error-text">{errors.model}</span>}
         </div>
 
         <div className="form-field">
@@ -379,6 +375,8 @@ export function ModelModal({ open, store, onClose, onSaveProfile, onSwitchActive
           <div className="input-with-action">
             <input
               id="cfg-api-key"
+              aria-invalid={Boolean(errors.api_key)}
+              aria-describedby={errors.api_key ? "error-api_key" : undefined}
               className={`modal-input${errors.api_key ? " has-error" : ""}`}
               type={showKey ? "text" : "password"}
               value={currentDraft.api_key}
@@ -386,7 +384,6 @@ export function ModelModal({ open, store, onClose, onSaveProfile, onSwitchActive
               placeholder={
                 editingProvider === "ollama" ? t("model.apiKeyOptionalPlaceholder") : currentMeta.apiKeyPlaceholder
               }
-              aria-invalid={Boolean(errors.api_key)}
               onChange={(e) => updateDraftField("api_key", e.target.value)}
             />
             <button
@@ -398,7 +395,7 @@ export function ModelModal({ open, store, onClose, onSaveProfile, onSwitchActive
               {showKey ? t("model.hideKey") : t("model.showKey")}
             </button>
           </div>
-          {errors.api_key && <span className="field-error-text">{errors.api_key}</span>}
+          {errors.api_key && <span id="error-api_key" className="field-error-text">{errors.api_key}</span>}
         </div>
 
         <div className="model-test-row">

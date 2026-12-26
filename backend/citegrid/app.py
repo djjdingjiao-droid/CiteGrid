@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+import math
 import mimetypes
 import os
 from pathlib import Path
@@ -40,7 +43,8 @@ from citegrid.schemas import (
 )
 
 DEFAULT_MAX_UPLOAD_MB = 50.0
-READ_CHUNK_SIZE = 1024 * 1024  # 1 MB
+BYTES_PER_MB = 1024 * 1024
+READ_CHUNK_SIZE = BYTES_PER_MB
 
 # 确保 pdf.js ES module worker (.mjs) 在各平台都以标准 JS MIME 类型返回
 mimetypes.add_type("text/javascript", ".mjs")
@@ -63,6 +67,11 @@ class DocumentStore:
         self.temp_dir = temp_dir or Path(tempfile.mkdtemp(prefix="citegrid_docs_"))
         self.temp_dir.mkdir(parents=True, exist_ok=True)
         self._docs: dict[str, StoredDocument] = {}
+        # Keep all MuPDF work serialized, off the ASGI event loop.
+        self._parser = ThreadPoolExecutor(max_workers=1, thread_name_prefix="citegrid-pdf")
+
+    async def parse(self, pdf_bytes: bytes) -> ParsedPdfResult:
+        return await asyncio.get_running_loop().run_in_executor(self._parser, parse_pdf, pdf_bytes)
 
     def list_doc_ids(self) -> list[str]:
         return [doc_id for doc_id, record in self._docs.items() if record.file_path.is_file()]
@@ -99,6 +108,7 @@ class DocumentStore:
         record.file_path.unlink(missing_ok=True)
 
     def cleanup(self) -> None:
+        self._parser.shutdown(wait=True, cancel_futures=True)
         self._docs.clear()
         if self._owns_dir and self.temp_dir.exists():
             shutil.rmtree(self.temp_dir, ignore_errors=True)
@@ -108,13 +118,14 @@ def _get_max_upload_bytes() -> tuple[int, str]:
     raw_mb = os.getenv("CITEGRID_MAX_UPLOAD_MB", "").strip()
     try:
         max_mb = float(raw_mb) if raw_mb else DEFAULT_MAX_UPLOAD_MB
-        if max_mb <= 0:
+        max_bytes = max_mb * BYTES_PER_MB
+        if not math.isfinite(max_bytes) or max_bytes < 1:
             max_mb = DEFAULT_MAX_UPLOAD_MB
     except ValueError:
         max_mb = DEFAULT_MAX_UPLOAD_MB
 
     label = str(int(max_mb)) if max_mb.is_integer() else f"{max_mb:g}"
-    return int(max_mb * 1024 * 1024), label
+    return int(max_mb * BYTES_PER_MB), label
 
 
 def create_app(static_dir: Path | None = None) -> FastAPI:
@@ -190,6 +201,7 @@ def create_app(static_dir: Path | None = None) -> FastAPI:
             await file.close()
 
         pdf_bytes = b"".join(chunks)
+        chunks.clear()
 
         # Both `.pdf` extension and `%PDF` magic bytes are required by contract
         is_pdf_ext = filename.lower().endswith(".pdf")
@@ -201,8 +213,8 @@ def create_app(static_dir: Path | None = None) -> FastAPI:
                 "仅支持上传有效的 PDF 文件（需具备 .pdf 扩展名与 %PDF 文件头）",
             )
 
-        parsed = parse_pdf(pdf_bytes)
         store = get_store(request)
+        parsed = await store.parse(pdf_bytes)
         record = store.save(filename=Path(filename).name, pdf_bytes=pdf_bytes, parsed=parsed)
 
         return ParseResponse(
@@ -292,7 +304,7 @@ def create_app(static_dir: Path | None = None) -> FastAPI:
         )
 
     @application.post("/api/export")
-    async def export_documents(payload: ExportRequest) -> Response:
+    def export_documents(payload: ExportRequest) -> Response:
         content, media_type, download_filename = generate_export_file(payload)
         return Response(
             content=content,

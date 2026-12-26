@@ -1051,11 +1051,11 @@ export function useDocuments(
       if (!target || target.template_id === nextTemplateId) return false;
       hadFields = Object.keys(target.fields).length > 0;
       clearDocFieldExtracts(docId);
+      if (target.status === "extracting") {
+        extractCtrls.current.get(docId)?.abort();
+        extractPending.current = extractPending.current.filter((t) => t.docId !== docId);
+      }
       patch(docId, (d) => {
-        if (d.status === "extracting") {
-          extractCtrls.current.get(docId)?.abort();
-          extractPending.current = extractPending.current.filter((t) => t.docId !== docId);
-        }
         return {
           ...d,
           template_id: nextTemplateId,
@@ -1136,12 +1136,10 @@ export function useDocuments(
     uploadBatchSizeRef.current.delete(id);
     uploadPending.current = uploadPending.current.filter((p) => p !== id);
     extractPending.current = extractPending.current.filter((t) => t.docId !== id);
-    setDocs((prev) => {
-      const idx = prev.findIndex((d) => d.doc_id === id);
-      const next = prev.filter((d) => d.doc_id !== id);
-      setActiveId((cur) => (cur === id ? (next[Math.min(idx, next.length - 1)]?.doc_id ?? null) : cur));
-      return next;
-    });
+    const idx = docsRef.current.findIndex((d) => d.doc_id === id);
+    const neighbor = docsRef.current[idx + 1] ?? docsRef.current[idx - 1];
+    setDocs((prev) => prev.filter((d) => d.doc_id !== id));
+    setActiveId((cur) => cur === id ? neighbor?.doc_id ?? null : cur);
     if (!IS_DEMO_MODE && !isLocalId(id)) void deleteDocument(id).catch(() => undefined);
   }, [clearDocFieldExtracts]);
 
@@ -1221,21 +1219,6 @@ export function useDocuments(
     [patch],
   );
 
-  const toggleVerified = useCallback(
-    (docId: string): boolean => {
-      let nextVal = false;
-      setDocs((prev) =>
-        prev.map((d) => {
-          if (d.doc_id !== docId) return d;
-          nextVal = !d.verified;
-          return { ...d, verified: nextVal };
-        }),
-      );
-      return nextVal;
-    },
-    [],
-  );
-
   const setVerified = useCallback(
     (docId: string, verified: boolean) => {
       patch(docId, (d) => ({ ...d, verified }));
@@ -1275,7 +1258,6 @@ export function useDocuments(
     updateFieldValue,
     confirmField,
     restoreField,
-    toggleVerified,
     setVerified,
     setDocTemplate,
     reassignDocsTemplate,

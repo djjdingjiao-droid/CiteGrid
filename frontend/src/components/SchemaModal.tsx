@@ -1,3 +1,4 @@
+import { Icon } from "./Icon";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   ChangeEvent,
@@ -1544,7 +1545,7 @@ export function SchemaModal({
           </div>
         )}
 
-        {/* 可折叠「✨ AI 生成字段」二合一面板（新建空白模板时默认展开） */}
+        {/* 可折叠「AI 生成字段」二合一面板（新建空白模板时默认展开） */}
         <details
           className="ai-gen-panel"
           open={aiPanelOpen}
@@ -1940,7 +1941,7 @@ export function SchemaModal({
                   aria-label={t("schema.remove")}
                   onClick={() => removeRow(row.id)}
                 >
-                  ✕
+                  <Icon name="close" />
                 </button>
               </div>
             );

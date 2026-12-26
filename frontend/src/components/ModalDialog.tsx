@@ -1,3 +1,4 @@
+import { Icon } from "./Icon";
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { useI18n } from "../i18n";
 
@@ -86,7 +87,7 @@ export function ModalDialog({ open, title, width, onClose, footer, children }: P
         <h2 id={titleId}>{title}</h2>
         <form method="dialog">
           <button type="submit" className="icon-btn" aria-label={t("modal.close")} title={t("modal.close")}>
-            ✕
+            <Icon name="close" />
           </button>
         </form>
       </div>

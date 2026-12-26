@@ -1,3 +1,4 @@
+import { Icon } from "./Icon";
 import { useEffect, useState } from "react";
 import { exportDocuments } from "../api";
 import { IS_DEMO_MODE } from "../config";
@@ -109,34 +110,37 @@ export function ExportModal({ open, docs, schema, onClose, onOpenLocalGuide, onN
           type="button"
           className={`export-card${format === "xlsx" ? " active" : ""}${IS_DEMO_MODE ? " disabled-card" : ""}`}
           disabled={IS_DEMO_MODE}
+          aria-pressed={format === "xlsx"}
           onClick={() => setFormat("xlsx")}
         >
-          <strong>📊 Excel (.xlsx)</strong>
+          <strong><Icon name="table" /> Excel (.xlsx)</strong>
           <span>{IS_DEMO_MODE ? t("export.xlsxDemoHint") : t("export.xlsxDesc")}</span>
         </button>
 
         <button
           type="button"
           className={`export-card${format === "csv" ? " active" : ""}`}
+          aria-pressed={format === "csv"}
           onClick={() => setFormat("csv")}
         >
-          <strong>📑 CSV (.csv)</strong>
+          <strong><Icon name="file" /> CSV (.csv)</strong>
           <span>{t("export.csvDesc")}</span>
         </button>
 
         <button
           type="button"
           className={`export-card${format === "json" ? " active" : ""}`}
+          aria-pressed={format === "json"}
           onClick={() => setFormat("json")}
         >
-          <strong>{"{ }"} JSON (.json)</strong>
+          <strong><Icon name="code" /> JSON (.json)</strong>
           <span>{t("export.jsonDesc")}</span>
         </button>
       </div>
 
       {IS_DEMO_MODE && (
         <div className="tip-banner" style={{ marginBottom: 0 }}>
-          <span aria-hidden>💡</span>
+          <Icon name="info" />
           <div>
             {t("export.demoBanner")}{" "}
             <button
