@@ -29,7 +29,7 @@ def build(offline=False):
         shutil.copytree(source, package, ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".DS_Store"))
         for file, key in [(stage / "pyproject.toml", "version"), (package / "__init__.py", "__version__")]:
             content = file.read_text(encoding="utf8")
-            old = f'{key} = "0.2.0"'
+            old = f'{key} = "0.3.0"'
             if content.count(old) != 1:
                 raise ValueError("The project version changed. Revisit the preview identifier.")
             file.write_text(content.replace(old, f'{key} = "{VERSION}"'), encoding="utf8")

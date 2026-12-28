@@ -9,7 +9,13 @@
 
 [在线演示](https://djjdingjiao-droid.github.io/CiteGrid/) · [English](./README.md) · [本地验收记录](./docs/v03-validation.md)
 
-**当前工作树是 v0.3 开发版，尚未发布。** `uvx citegrid` 安装已发布版本。要使用本次新增功能，请从本仓库启动。在线演示与本地工作树的功能可能不同。
+**v0.3.0** 新增扫描件与图片的本机 OCR、原图框选、多行表格和规则批量复用。
+
+安装 [uv](https://docs.astral.sh/uv/) 后即可启动打包的工作台；只有从源码构建才需要 Node.js：
+
+```bash
+uvx --from citegrid==0.3.0 citegrid
+```
 
 ![CiteGrid 电子发票校对工作台](./docs/demo-preview.png)
 
@@ -70,8 +76,8 @@ uv run --frozen citegrid
 uv run --frozen pytest
 (cd frontend && npm test && npm run typecheck && npm run build)
 uv run --frozen python scripts/sync_frontend.py --skip-build
-uv run --frozen python scripts/build_preview.py
-uvx --from ./dist/v03-local/citegrid-0.3.0.dev0-py3-none-any.whl citegrid --no-browser
+uv build --out-dir dist/v0.3.0
+uvx --from ./dist/v0.3.0/citegrid-0.3.0-py3-none-any.whl citegrid --no-browser
 ```
 
 静态演示使用预置截图、坐标和 PDF。可在浏览器内练习框选、校对和导出 CSV/JSON。处理自己的文件或导出 Excel 需要本地工作台。演示产物单独构建，不同步进 Python 包。

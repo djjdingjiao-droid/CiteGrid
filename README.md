@@ -9,7 +9,13 @@ Turn PDFs, scans and screenshots into Excel, CSV or JSON on your computer. Click
 
 [Live demo](https://djjdingjiao-droid.github.io/CiteGrid/) · [中文文档](./README_CN.md) · [Validation log](./docs/v03-validation.md)
 
-**This checkout contains the unreleased v0.3 workbench.** `uvx citegrid` installs the published version. Run this checkout locally to use the features below. The hosted demo may show an earlier build.
+**v0.3.0** adds local OCR for scans and images, region selection, multi-row tables and reusable batch extraction.
+
+Run the packaged workbench with [uv](https://docs.astral.sh/uv/); Node.js is only needed when building from source:
+
+```bash
+uvx --from citegrid==0.3.0 citegrid
+```
 
 ![CiteGrid invoice review](./docs/demo-preview.png)
 
@@ -70,8 +76,8 @@ Run `uv run --frozen citegrid --no-browser` for the backend, then `cd frontend &
 uv run --frozen pytest
 (cd frontend && npm test && npm run typecheck && npm run build)
 uv run --frozen python scripts/sync_frontend.py --skip-build
-uv run --frozen python scripts/build_preview.py
-uvx --from ./dist/v03-local/citegrid-0.3.0.dev0-py3-none-any.whl citegrid --no-browser
+uv build --out-dir dist/v0.3.0
+uvx --from ./dist/v0.3.0/citegrid-0.3.0-py3-none-any.whl citegrid --no-browser
 ```
 
 The static demo uses sample images, positions and PDFs. Try region selection, review and CSV/JSON export in the browser. Run the local workbench for your own files and Excel exports. Build the demo separately from the Python package.

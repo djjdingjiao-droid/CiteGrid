@@ -1,6 +1,6 @@
 [project]
 name = "citegrid"
-version = "0.2.0"
+version = "0.3.0"
 description = "Extract and verify records from PDFs, scans and images in a local-first workbench."
 readme = "README.md"
 license = "MIT"
@@ -35,9 +35,11 @@ dev = [
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
+[tool.hatch.build]
+artifacts = ["backend/citegrid/static/**"]
+
 [tool.hatch.build.targets.wheel]
 packages = ["backend/citegrid"]
-artifacts = ["backend/citegrid/static/**"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

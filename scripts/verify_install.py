@@ -21,7 +21,7 @@ from openpyxl import load_workbook
 
 ROOT = Path(__file__).resolve().parents[1]
 API = "/api/v2"
-VERSION = "0.3.0.dev0"
+VERSION = "0.3.0"
 
 
 def job(client, response):
@@ -38,9 +38,9 @@ def job(client, response):
     raise TimeoutError("Job did not complete")
 
 
-def verify(client):
+def verify(client, expected_version=VERSION):
     spec = client.get("/openapi.json").raise_for_status().json()
-    assert spec["info"]["version"] == VERSION
+    assert spec["info"]["version"] == expected_version
     home = client.get("/").raise_for_status().text
     assert 'data-citegrid="local"' in home
     (script,) = re.findall(r'src="(/assets/[^"]+[.]js)"', home)
@@ -117,7 +117,7 @@ def verify(client):
     assert [[r[col] for col in (3, 9, 15, 21)] for r in rows[1:]] == data
     assert len({r[2] for r in rows[1:]}) == 5 and sum(r[21] for r in rows[1:]) == 926
     print(
-        f"v{VERSION}, 3 templates, worker, no demo, PDF 41 blocks, PNG cold job {elapsed:.3f}s, 5 rows × 4 values, Excel total 926"
+        f"v{expected_version}, 3 templates, worker, no demo, PDF 41 blocks, PNG cold job {elapsed:.3f}s, 5 rows × 4 values, Excel total 926"
     )
 
 
@@ -130,7 +130,7 @@ def run(args):
 
         assert Path(citegrid.__file__).resolve().is_relative_to(Path(sys.prefix).resolve())
         with TestClient(create_app()) as client:
-            verify(client)
+            verify(client, args.expected_version)
         return
     command = (
         [str(args.entry.resolve(strict=True))]
@@ -166,7 +166,7 @@ def run(args):
                         time.sleep(0.05)
                         continue
                     print(f"CLI ready in {time.monotonic() - start:.3f}s")
-                    verify(client)
+                    verify(client, args.expected_version)
                     return
                 raise RuntimeError(f"Startup failed (exit {proc.poll()})")
         finally:
@@ -182,6 +182,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--entry", type=Path, help="Path to citegrid in a fresh virtual environment")
-    mode.add_argument("--wheel", type=Path, help="Local preview Wheel to launch with uvx")
+    mode.add_argument("--wheel", type=Path, help="Local Wheel to launch with uvx")
     mode.add_argument("--in-process", action="store_true", help="Check the installed build without ports")
+    parser.add_argument("--expected-version", default=VERSION, help="Expected installed version")
     run(parser.parse_args())
