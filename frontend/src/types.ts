@@ -1,4 +1,4 @@
-// 前端 TypeScript 类型契约 —— 严格对齐 docs/citegrid-prd-and-plan.md §4.5 第 4 小节，禁止自造字段。
+import type { CellInfo, Quad, Snapshot, Source, TemplateOptions, UndoEntry } from "./typesV2";
 
 export type Lang = "zh" | "en";
 export type FieldType = "String" | "Number" | "Date" | "List";
@@ -6,6 +6,7 @@ export type ExportFormat = "xlsx" | "csv" | "json";
 export type BBox = [number, number, number, number]; // [x0,y0,x1,y1] 归一化，左上原点
 
 export interface SchemaField {
+  required?: boolean;
   key: string;
   label: string;
   type: FieldType;
@@ -14,7 +15,9 @@ export interface SchemaField {
   desc_en?: string; // 内置模板双语元数据（可选）
 }
 
-export interface TemplatePreset {
+export interface TemplatePreset extends Partial<TemplateOptions> {
+  template_revision?: number;
+  session_only?: boolean;
   id: string;
   name: string;
   name_en: string;
@@ -24,6 +27,19 @@ export interface TemplatePreset {
 }
 
 export interface Block {
+  source?: Source;
+  text_revision?: number;
+  quad?: Quad;
+  ocr_confidence?: number | null;
+  words?: { text: string; bbox: BBox; span?: [number, number]; ocr_confidence?: number | null }[];
+  chars?: (BBox | null)[];
+  alternative?: boolean;
+  independent?: boolean;
+  parent_block_ids?: string[];
+  evidence_id?: string;
+  occluded?: BBox[];
+  edge?: boolean;
+  tile?: number;
   block_id: string;
   page: number;
   text: string;
@@ -32,8 +48,16 @@ export interface Block {
 
 export interface Citation {
   page: number;
-  block_id: string;
+  block_id: string | null;
   bbox: BBox;
+  source?: Source;
+  text_revision?: number;
+  ocr_confidence?: number | null;
+  evidence_id?: string;
+  parent_block_ids?: string[];
+  quad?: Quad;
+  span?: [number, number];
+  text?: string;
 }
 
 export interface Warning {
@@ -42,7 +66,7 @@ export interface Warning {
   pages?: number[];
 }
 
-export interface FieldResult {
+export interface FieldResult extends Partial<CellInfo> {
   value: string | number | string[] | null;
   original_value: string | number | string[] | null; // AI 原始值，修改留痕用
   edited: boolean; // value !== original_value
@@ -56,12 +80,39 @@ export interface FieldResult {
 
 export type DocStatus = "parsing" | "parsed" | "extracting" | "extracted" | "error";
 
-export interface DocState {
+export interface PageInfo {
+  page: number;
+  width: number;
+  height: number;
+  read_regions?: BBox[];
+  status?: "pending" | "running" | "partial" | "ready" | "blank" | "failed" | "cancelled";
+  source?: Source | "mixed" | "none";
+  unit?: "px" | "pt";
+  text_revision?: number;
+  rotation?: number;
+  warnings?: Warning[];
+  reason?: string;
+  preview?: { kind: "pdf" | "tiles"; tiles?: BBox[]; scales?: number[] };
+  source_filename?: string;
+  source_page?: number;
+}
+export type SourceStatus = "preview_ready" | "recognizing" | "ready" | "partial" | "failed";
+
+export interface DocState extends Partial<Omit<Snapshot, "fields">> {
+  kind?: "image" | "pdf" | "image_set";
+  sourceStatus?: SourceStatus;
+  active_job_id?: string | null;
+  request_id?: string;
+  uploadError?: string;
+  progress?: { done: number; total: number; failed: number; skipped: number; page: number | null };
+  sourceUndoId?: string | null;
+  undoEntry?: UndoEntry;
+  batchUndoEntry?: UndoEntry;
   doc_id: string;
   filename: string;
   template_id?: string;
   page_count: number;
-  pages: { page: number; width: number; height: number }[];
+  pages: PageInfo[];
   blocks: Block[];
   warnings: Warning[];
   status: DocStatus;
@@ -78,7 +129,7 @@ export interface ParseResponse {
   parse_ms: number;
   page_count: number;
   warnings: Warning[];
-  pages: { page: number; width: number; height: number }[];
+  pages: PageInfo[];
   blocks: Block[];
 }
 
@@ -104,6 +155,7 @@ export type LLMProviderId = "ollama" | "deepseek" | "openai" | "gemini" | "custo
 
 export interface LLMProfilesStore {
   version: 1;
+  config_revision?: number;
   active_provider: LLMProviderId;
   profiles: Partial<Record<LLMProviderId, LLMConfig>>;
 }

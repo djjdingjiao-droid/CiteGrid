@@ -1,103 +1,87 @@
 # CiteGrid
 
-开源、本地优先的 PDF 结构化提取与「左图右表」高亮溯源校对台 —— 一键导出结构化 Excel / CSV / JSON。
+在本机把 PDF、扫描件和截图整理为 Excel、CSV 或 JSON。点击结果回查原文，或直接框选原图建立字段和表格。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![PyPI](https://img.shields.io/pypi/v/citegrid.svg)](https://pypi.org/project/citegrid/)
 [![Python >=3.10](https://img.shields.io/badge/Python-%3E%3D3.10-3776AB.svg)](https://github.com/djjdingjiao-droid/CiteGrid)
 [![GitHub Stars](https://img.shields.io/github/stars/djjdingjiao-droid/CiteGrid?style=social)](https://github.com/djjdingjiao-droid/CiteGrid)
 
-[在线 Demo](https://djjdingjiao-droid.github.io/CiteGrid/) · [English](./README.md) · 一行启动：`uvx citegrid`
+[在线演示](https://djjdingjiao-droid.github.io/CiteGrid/) · [English](./README.md) · [本地验收记录](./docs/v03-validation.md)
 
-<!-- TODO(Phase 4B): 录制 15 秒演示 GIF（如 ./docs/demo.gif）后替换此静态预览图 -->
-![CiteGrid 工作台预览](./docs/demo-preview.png)
+**当前工作树是 v0.3 开发版，尚未发布。** `uvx citegrid` 安装已发布版本。要使用本次新增功能，请从本仓库启动。在线演示与本地工作树的功能可能不同。
 
-*CiteGrid 离线 Demo 实机截图（点击右侧表格单元格 → 左侧 PDF 自动翻页并高亮原文坐标框 → 修正或原地微调字段 → 导出 Excel）。*
+![CiteGrid 电子发票校对工作台](./docs/demo-preview.png)
 
-## 为什么选择 CiteGrid
+*图中是 v0.2 的电子发票示例。v0.3 保留了点击字段定位原文的操作，也可以从原文反向框选。*
 
-- **本地优先、隐私可控**：使用 `PyMuPDF` 在本地解析文字层 PDF，默认仅监听 `127.0.0.1`。PDF 在本机解析。提取或基于样本生成字段时，文档文本会发送至所选模型接口。需要全程离线时，请使用本机模型。浏览器 `localStorage` 会保存模型档案（含 API Key）及会话校对快照。
-- **可视化坐标溯源校对**：左侧 `pdf.js` 原文渲染与右侧表单/汇总表联动。点击单元格自动滚动到对应页并居中高亮出处框；置信度 `< 0.80` 或未通过原文校验的字段自动标黄预警。
-- **AI 自动建表与独立自定义模板（v0.2）**：支持「样本 PDF + 自然语言需求」二合一自动生成字段草稿与样本预览值（`POST /api/schemas/generate`）；突破内置 3 套模板（`电子发票`、`学术论文`、`个人简历`）限制，支持新建、重命名、删除自定义模板及 `.citegrid-schema.json` 单套导入导出。
-- **跨文档批量增量补提与原地微调重抽（v0.2）**：改表后基于字段语义指纹自动识别未提取与「定义已变更（Stale）」单元格，支持顶部确认条一键批量补提与汇总表列头整列补提/重提（并发上限 3、进度条与取消、单份失败隔离重试），默认跳过人工修改单元格并保护 `✓ 已核对` 状态；在字段校对行右上角点击 `调说明` 即可原地修改 `desc`/`type` 并立即重抽当前格，一键同步重提同模板其余文档。
-- **兼容任意 OpenAI 格式接口**：支持 Ollama、DeepSeek、OpenAI、Gemini 及任意 `/v1` OpenAI 兼容端点，支持多模型档案切换与一键连通性测试。
-- **一行启动、零基础设施**：前端构建产物直接打入 Python Wheel，Python >= 3.10 环境执行 `uvx citegrid` 即可启动，无需 Node.js、Docker 或数据库；支持导出 `.xlsx`、`.csv`（UTF-8 BOM）与 `.json`。
+## 本地预览
 
-## 快速开始
+在已经构建的工作区中，可以直接打开 `frontend/dist-demo/CiteGrid-offline.html`，无需启动服务器。这个文件内含六份 PDF 和一张订单截图，只使用预置结果。用 `cd frontend && npm run build:offline` 可重新生成。处理自己的文档时使用下方的本地工作台。
 
-环境要求：Python >= 3.10 与 [`uv`](https://docs.astral.sh/uv/)。
+![五行订单练习图](./frontend/public/demo/orders.png)
 
-```bash
-uvx citegrid
-```
+本机 Apple 芯片 Mac 上，新环境安装含依赖约 390 MiB，首次运行后约 404 MiB。首次冷启动和首次识字可能各需十几秒。首次安装和重新创建临时环境需要准备依赖包，断网运行请保留已安装的环境。
 
-CLI 参数：
+## 从源码启动
 
-- `--host`：默认 `127.0.0.1`（由于 v0.2 无鉴权，显式设置为 `0.0.0.0` 或 `::` 时会在终端打印安全警告）
-- `--port`：默认 `8765`（端口被占用时自动顺延）
-- `--no-browser`：仅启动服务，不自动打开浏览器
-
-**Ollama 配置示例**（在界面右上角模型设置弹窗中填写）：
-
-```text
-Base URL: http://localhost:11434/v1
-Model:    qwen2.5:14b
-API Key:  （留空即可）
-```
-
-> **v0.2 范围说明**：仅支持带文字层的 PDF，暂不支持扫描件 OCR（无文字层页面会返回 `NO_TEXT_LAYER` 警告）。自定义模板与模型档案持久化于浏览器 `localStorage`，已上传 PDF 保存在当前会话的内存与临时目录中。
-
-## 溯源原理
-
-直接让大模型预测像素坐标往往很不稳定。CiteGrid 先通过 `PyMuPDF` 在本地按行切分文本块（`B1, B2, ...`），记录确定性的归一化 `[x0, y0, x1, y1]` 坐标；大模型仅输出字段值、`source_block_ids` 与置信度；后端再将有效块 ID 反查回真实坐标，并对引用原文做比对校验，自动标记潜在幻觉。
-
-```mermaid
-flowchart LR
-    A["PDF 文档"] --> B["PyMuPDF 行级解析"]
-    B --> C["文本块 (B1..Bn) + 归一化 bbox"]
-    C --> D["LLM 结构化提取 (JSON)"]
-    D --> E["字段值 + source_block_ids + 置信度"]
-    E --> F["后端坐标反查与原文校验"]
-    F --> G["pdf.js 渲染 + SVG 高亮校对"]
-```
-
-## 方案对比
-
-| 工具 | 开源 | 本地优先 | 可视化校对 UI | 计费模式 |
-| :--- | :--- | :--- | :--- | :--- |
-| **CiteGrid (v0.2)** | 是（MIT） | 是（PyMuPDF + 本地/自备 LLM） | 是（左图右表联动校对 + 原地微调） | 免费（自备 LLM 或本地 Ollama） |
-| **云端商业方案**（如 Reducto Studio、LlamaExtract） | 否（闭源平台） | 云端为主（自托管仅限企业版） | 是（带溯源引用的 Web 工作台） | 按量/积分制（含免费额度与付费/企业版） |
-| **开源解析库**（如 Docling、MinerU、PyMuPDF） | 是 | 是 | 提供解析体验页（`docling-serve`、`mineru-gradio`）；无表格校对工作台 | 免费（开源） |
-
-CiteGrid 构建在确定性解析器之上（v0.2 使用 PyMuPDF，v0.3 计划接入 Docling），专注于交互式提取与人工溯源校对体验。
-
-## 本地开发与打包
+需要 Python 3.10 或更高版本、[uv](https://docs.astral.sh/uv/) 和 Node.js 22.13 或更高版本。首次安装需要下载依赖。OCR 模型随 Python 依赖安装，正常推理无需联网。
 
 ```bash
-# 1. 运行后端单元测试
-uv run pytest
-
-# 2. 构建前端并同步静态资源到 backend/citegrid/static/
-python scripts/sync_frontend.py
-
-# 3. 构建 Wheel 并在本地通过 uvx 验证启动
-uv build --wheel
-uvx --from . citegrid
+uv sync --frozen
+(cd frontend && npm ci && npm run build)
+uv run --frozen python scripts/sync_frontend.py --skip-build
+uv run --frozen citegrid
 ```
 
-前端开发热更新：同时启动后端（`uv run citegrid --no-browser`）与 Vite 开发服务器（`cd frontend && npm run dev`，`/api` 会自动代理至 `http://127.0.0.1:8765`）。
+工作台默认使用 `http://127.0.0.1:8765`，端口被占用时自动顺延。可用 `--port 8766` 指定起始端口，用 `--no-browser` 禁止自动打开网页。本地服务没有登录验证，请保留回环地址。
 
-本地构建 GitHub Pages 离线 Demo：
+## 从一张截图开始
+
+1. 选择「导入文档」，把文件拖入工作台，或在输入框外按 ⌘V / Ctrl+V 粘贴截图。每个文件默认独立。多张图片可勾选、排序后合并，原件仍可单独校对。
+2. 保持「自动识别」。电子 PDF 优先用原生文字，扫描页和缺少文字层的图片区域使用本机 OCR。空白、读取失败和部分可用有不同提示。需要时可以只重读选区并先检查候选。
+3. 点击「框选」，在原图上框出编号或金额，校对预览后填入现有字段或新建字段。对于列表，连同表头框住数据，选择「提取为表格」，检查列线、表头、起始列与结束条件。预览默认只显示前 3 行，总行数另列。确认后使用整份结果。
+4. 点击单元格查看原文位置。重复金额按行分别定位。结构冲突需要调整列线、重读或手动更正。可撤销最近一次变更。常用规则可以另存，并用 `.citegrid-schema.json` 交换。
+5. 选择「应用到其他文档」，复核勾选范围。先在一份目标上试提，确认后复用试提结果。失败项可单独重试。手改、重选出处和已确认的值默认受保护。强制重提时先检查覆盖范围。
+
+可用 `frontend/public/demo/orders.png` 练习。正确结果为 5 行、金额合计 926.00，第三行数量为空，第四行数量为 20、金额为 399.00。框选与固定区域提取无需模型或密钥。
+
+| 选择的数据结构 | 适用场景 | 交付方式 |
+| --- | --- | --- |
+| 一份一行 | 发票、论文、简历 | 保留旧单行格式，支持 String、Number、Date、List |
+| 每条一行 | 订单截图、流水清单 | 每条记录有独立行标识，保留文件名和文档 ID |
+| 基本信息和明细 | 订单及商品 | Excel 两个工作表按文档 ID 关联，JSON 保留明细数组 |
+
+导出前可限定当前模板中勾选的文档、仅已核对的文档及是否包含出处。CSV 为 UTF-8 BOM，打开时把编号列指定为文本，保留 `0007`。基本信息在明细 CSV 中会重复，主表总额每个文档只计算一次。确认部分导出时，未决单元格留空，行身份未定的整行排除。先核对预览中的遗漏范围。
+
+## 数据与隐私
+
+- 支持 PDF、PNG、JPEG、BMP、TIFF 和静态 WebP。多页 TIFF 视为一个文件。默认单文件 50 MiB，最多 300 页，每幅图最多 4,000 万像素，单边不超过 50,000 像素。可用 `CITEGRID_MAX_UPLOAD_MB` 调整单文件限制。实际限制见 `/api/v2/capabilities`。
+- **固定区域**使用本机已有文字和已确认的位置。**智能提取**与模型建表会把任务所需的文字、位置及字段要求发送到所选模型。可使用 Ollama 的 `http://localhost:11434/v1` 与已安装模型，或自行配置 OpenAI 兼容服务。远端调用可能计费，取消后已发出的请求也可能计费。
+- **外部 OCR** 使用单独凭据。通用 HTTP 和百度含位置接口在确认后发送指定 PNG 裁片。连接测试使用程序生成的图片。外部识别配置放在当前页面内存。模型档案及其密钥沿用浏览器本地存储，请只在受信任的个人环境中使用。详见[接入指南](./docs/ocr-http-v1.md)和[本地 OCR 依赖](./docs/ocr-dependencies.md)。
+- **保存与恢复**依赖同一浏览器、站点与端口。模板和偏好保存在本机浏览器，校对结果、作业回执及撤销记录使用 IndexedDB。原件由运行中的本地进程临时管理。服务重启后原件失效，浏览器中留存的结果可通过恢复入口导出。看到未保存或其他标签页冲突时，先下载副本，避免刷新丢失修改。响应中断时先查回执，谨慎决定是否重试。
+- **回退前**保留原件，导出模板和校对结果，停止新服务。可在另一目录启动 v0.2.0 并使用独立端口。旧版本只能处理兼容的单条记录与文字 PDF，无法读取新版多行快照。请勿清理浏览器数据。重新使用相同站点的新版工作台可访问保留下来的校对副本。
+
+## 开发与本地打包
+
+后端用 `uv run --frozen citegrid --no-browser` 启动。另开终端运行 `cd frontend && npm run dev`。Vite 默认在 5173 端口，API 代理指向 8765。使用其他端口时可设 `CITEGRID_DEV_API=http://127.0.0.1:8766`。
 
 ```bash
-cd frontend && VITE_DEMO_MODE=true npx vite build --base=/CiteGrid/
+uv run --frozen pytest
+(cd frontend && npm test && npm run typecheck && npm run build)
+uv run --frozen python scripts/sync_frontend.py --skip-build
+uv run --frozen python scripts/build_preview.py
+uvx --from ./dist/v03-local/citegrid-0.3.0.dev0-py3-none-any.whl citegrid --no-browser
 ```
 
-## 迭代路线图
+静态演示使用预置截图、坐标和 PDF。可在浏览器内练习框选、校对和导出 CSV/JSON。处理自己的文件或导出 Excel 需要本地工作台。演示产物单独构建，不同步进 Python 包。
 
-- **v0.2（已发布）**：样本 PDF + 自然语言需求二合一 AI 自动建表；独立自定义模板管理与 `.citegrid-schema.json` 导入导出；跨文档批量增量补提、字段 Stale 变更感知与人工校对保护；校对台原地微调说明（`✎ 调说明`）并立即重抽。
-- **v0.3（计划中）**：左侧 PDF 鼠标反向框选回填单元格；嵌套明细表（如发票多行商品明细）；接入 Docling 引擎支持扫描件 OCR 与复杂表格；命令行批处理（`citegrid extract ./pdfs -o out.xlsx`）。
-- **v1.0（计划中）**：本地 SQLite 工作区持久化与断点续传；社区 Schema 模板库；MCP Server 模式供 Claude Code / Cursor 调用。
+```bash
+(cd frontend && VITE_DEMO_MODE=true npm run build -- --base=/CiteGrid/ --outDir=dist-demo/CiteGrid)
+uv run --frozen python tests/serve_demo.py frontend/dist-demo/CiteGrid
+```
+
+访问 `http://127.0.0.1:5175/CiteGrid/`。验证步骤、样本限制与尚未完成的真实服务联调见[验收记录](./docs/v03-validation.md)。
 
 ## Star History
 

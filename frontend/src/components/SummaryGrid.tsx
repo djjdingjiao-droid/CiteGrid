@@ -1,3 +1,4 @@
+import { hasResult, isProtected } from "../resultReducer";
 import { Icon } from "./Icon";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { formatFieldValue, isFieldNeedsReview, isFieldStale } from "../fieldUtils";
@@ -108,11 +109,11 @@ export function SummaryGrid({
               const rawCol = rawFieldByKey.get(col.key) ?? col;
               const missingOrStaleCount = extractableDocs.filter((d) => {
                 const existing = d.fields[col.key];
-                if (!existing) return true;
-                return isFieldStale(existing, rawCol) && !existing.edited;
+                if (!existing || existing.state==="pending") return true;
+                return isFieldStale(existing, rawCol) && !isProtected(existing);
               }).length;
               const skipEditedCount = extractableDocs.filter(
-                (d) => !d.fields[col.key]?.edited,
+                (d) => !isProtected(d.fields[col.key]),
               ).length;
               const totalExtractableCount = extractableDocs.length;
               const isColExtracting = docs.some((d) =>
@@ -153,7 +154,7 @@ export function SummaryGrid({
           {docs.map((d) => {
             const isRowActive = d.doc_id === activeDocId;
             const hasWarn = Object.values(d.fields).some((f) => isFieldNeedsReview(f));
-            const docHasAnyFields = Object.keys(d.fields).length > 0;
+            const docHasAnyFields = hasResult(d);
             const docExtractingKeys = extractingFields[d.doc_id] ?? [];
             return (
               <tr key={d.doc_id} className={isRowActive ? "active-row" : ""}>
@@ -174,7 +175,7 @@ export function SummaryGrid({
                     !isCellExtracting &&
                     editing?.docId === d.doc_id &&
                     editing.fieldKey === col.key;
-                  const isMissing = !f && docHasAnyFields;
+                  const isMissing = (!f || f.state==="pending") && docHasAnyFields;
                   const isStale = Boolean(f) && isFieldStale(f, rawCol);
                   const warn = isFieldNeedsReview(f);
                   const textVal = formatFieldValue(f?.value ?? null);

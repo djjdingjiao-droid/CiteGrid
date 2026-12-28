@@ -1,20 +1,71 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { fetchDocument, fetchSessionDocuments, fetchTemplates } from "./api";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { workspaceTemplates, freezeBindings, syncGroup } from "./workspaceTemplates";
+import { changedRule, directQueue, supportsDirect, type SyncMode } from "./incremental";
+import { currentRule, type Trial } from "./extraction";
+import { directExtraction, type DirectRun } from "./directExtraction";
+import { nextConfigRevision, type ModelAccess } from "./smartRequest";
+import { LLM_PROFILES_STORAGE_KEY } from "./fieldUtils";
+import { BatchDialog } from "./components/BatchDialog";
+import { useApplyBatch } from "./useApplyBatch";
+import { deleteDocument, fetchTemplates } from "./api";
+import { useDocumentImport, useImagePaste } from "./useDocumentImport";
+import { ExtractionDialog, type ExtractionRequest } from "./components/ExtractionDialog";
+import { nextReview } from "./review";
+import { mergeCandidate } from "./rowAlignment";
+import { useSelection } from "./useSelection";
+import {
+  checkPick,
+  sampleTemplate,
+  pickTransaction,
+  type SelectionDraft,
+  type PickOptions,
+} from "./selection";
+import { RegionEditor } from "./components/RegionEditor";
+import { useRecognitionJobs } from "./useRecognitionJobs";
+import { bindFileDrop } from "./fileDrop";
+import { imageAccept } from "./documentV2";
+import { deleteV2 } from "./clientV2";
+import { MergeDialog } from "./components/ImportTools";
+import { useResultSession } from "./useResultSession";
+import type { Snapshot } from "./typesV2";
+import {
+  commitChange,
+  attachResult,
+  blockers,
+  canExport,
+  hasResult,
+  isProtected,
+  isV2,
+  reviewCount,
+  uid,
+  updateDefinition,
+} from "./resultReducer";
+import {
+  hasDefinition,
+  loadTemplateLibrary,
+  saveTemplateLibrary,
+  templateDefinition,
+  isExtended,
+} from "./templateV2";
+import { RequestRecovery } from "./components/RequestRecovery";
+import { RecoveryNotice } from "./components/RecoveryNotice";
+import { RecordTable } from "./components/RecordTable";
+import { ResultExportModal } from "./components/ResultExportModal";
 import { DataPane, type DataViewMode, type PendingSchemaSyncBanner } from "./components/DataPane";
 import { ExportModal } from "./components/ExportModal";
 import { LocalRunModal } from "./components/LocalRunModal";
+import { OcrDialog } from "./components/OcrDialog";
 import { ModelModal } from "./components/ModelModal";
 import { PdfPane, type FocusRequest } from "./components/PdfPane";
 import { SchemaModal } from "./components/SchemaModal";
 import { Sidebar } from "./components/Sidebar";
 import type { ColumnExtractMode } from "./components/SummaryGrid";
 import { TopBar } from "./components/TopBar";
-import { IS_DEMO_MODE } from "./config";
+import { IS_DEMO_MODE, loadDemoData, loadDemoOrders } from "./config";
 import type { DemoBundle } from "./data/demoData";
 import {
   applySchemaFieldEdits,
   BUILTIN_TEMPLATE_IDS,
-  clearSessionSnapshot,
   computeFieldFingerprint,
   detectTemplateId,
   diffRawSchemas,
@@ -29,18 +80,24 @@ import {
   loadCustomTemplates,
   loadLlmProfilesStore,
   loadSessionSnapshot,
-  type PersistedDocSnapshot,
-  mergeWarnings,
+  parseFieldInput,
   projectField,
   projectSchema,
   saveActiveTemplateId,
   saveCustomSchemas,
   saveCustomTemplates,
   saveLlmProfilesStore,
-  saveSessionSnapshot,
 } from "./fieldUtils";
-import { useI18n } from "./i18n";
-import type { DocState, FieldType, LLMConfig, LLMProfilesStore, LLMProviderId, SchemaField, TemplatePreset } from "./types";
+import { enCount, useI18n } from "./i18n";
+import type {
+  DocState,
+  FieldType,
+  LLMConfig,
+  LLMProfilesStore,
+  LLMProviderId,
+  SchemaField,
+  TemplatePreset,
+} from "./types";
 import { useDocuments, type ExtractFinishSummary } from "./useDocuments";
 
 function cloneDocs(docs: DocState[]): DocState[] {
@@ -62,10 +119,6 @@ interface PendingTemplateSync {
   tunedFieldKey?: string;
 }
 
-function hasFiles(e: DragEvent): boolean {
-  return Array.from(e.dataTransfer?.types ?? []).includes("Files");
-}
-
 export default function App() {
   const { lang, t, err } = useI18n();
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -79,10 +132,12 @@ export default function App() {
   tRef.current = t;
 
   const ensureToastOnTop = useCallback((forceLift = false) => {
-    const el = toastRef.current as (HTMLDivElement & {
-      showPopover?: () => void;
-      hidePopover?: () => void;
-    }) | null;
+    const el = toastRef.current as
+      | (HTMLDivElement & {
+          showPopover?: () => void;
+          hidePopover?: () => void;
+        })
+      | null;
     if (!el || typeof el.showPopover !== "function") return;
     try {
       const isPopoverOpen = el.matches(":popover-open");
@@ -111,9 +166,11 @@ export default function App() {
         setToastOpen(false);
         toastTimerRef.current = null;
         toastHideTimerRef.current = window.setTimeout(() => {
-          const el = toastRef.current as (HTMLDivElement & {
-            hidePopover?: () => void;
-          }) | null;
+          const el = toastRef.current as
+            | (HTMLDivElement & {
+                hidePopover?: () => void;
+              })
+            | null;
           if (el && typeof el.hidePopover === "function") {
             try {
               if (el.matches(":popover-open")) el.hidePopover();
@@ -199,8 +256,12 @@ export default function App() {
     [showToast],
   );
 
+  const directRun = useRef<DirectRun | undefined>(undefined);
   const {
     docs,
+    docsRef,
+    setDocs,
+    patch,
     activeId,
     setActiveId,
     extractProgress,
@@ -222,16 +283,28 @@ export default function App() {
     reassignDocsTemplate,
     replaceDocs,
   } = useDocuments(handleExtractFinished, {
+    directRun,
     detectTemplate: handleDetectTemplate,
     onDocAutoClassified: handleDocAutoClassified,
   });
 
   // 5 槽位模型配置档案（仅存浏览器 localStorage: citegrid_llm_profiles，自动兼容迁移 citegrid_llm_config）
-  const [llmStore, setLlmStore] = useState<LLMProfilesStore>(() => loadLlmProfilesStore());
+  const [llmStore, setLlmStore] = useState<LLMProfilesStore>(() =>
+    IS_DEMO_MODE ? { version: 1, active_provider: "ollama", profiles: {} } : loadLlmProfilesStore(),
+  );
   const llmConfig = useMemo(() => getActiveLlmConfig(llmStore), [llmStore]);
   const llmConfigured = useMemo(() => hasActiveLlmConfig(llmStore), [llmStore]);
 
   // 4 个原生 <dialog> 弹窗状态
+  useEffect(() => {
+    if (IS_DEMO_MODE) return;
+    const sync = (e: StorageEvent) => {
+      if (e.key === LLM_PROFILES_STORAGE_KEY) setLlmStore(loadLlmProfilesStore());
+    };
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  }, []);
+  const [sampleArea, setSampleArea] = useState<SelectionDraft>();
   const [schemaModalOpen, setSchemaModalOpen] = useState(false);
   const [modelModalOpen, setModelModalOpen] = useState(false);
   const [exportModalOpen, setExportModalOpen] = useState(false);
@@ -248,16 +321,12 @@ export default function App() {
   // 模板加载与中英双语投影（PRD §4.5-2 & v0.2 §3.3：自定义模板同步初始化，防异步刷新竞态回退）
   const [builtinTemplates, setBuiltinTemplates] = useState<TemplatePreset[]>([]);
   const [customTemplates, setCustomTemplates] = useState<TemplatePreset[]>(() =>
-    loadCustomTemplates(),
+    IS_DEMO_MODE ? [] : loadCustomTemplates(),
   );
   const customTemplatesRef = useRef<TemplatePreset[]>(customTemplates);
   customTemplatesRef.current = customTemplates;
-
-  const templates = useMemo<TemplatePreset[]>(
-    () => [
-      ...builtinTemplates.map((tpl) => ({ ...tpl, builtin: true })),
-      ...customTemplates.map((tpl) => ({ ...tpl, builtin: false })),
-    ],
+  const library = useMemo(
+    () => [...builtinTemplates, ...customTemplates],
     [builtinTemplates, customTemplates],
   );
 
@@ -267,144 +336,84 @@ export default function App() {
     if (snap?.active_template_id) return snap.active_template_id;
     return loadActiveTemplateId();
   });
-  templatesRef.current = templates;
   activeTemplateIdRef.current = activeTemplateId;
   const [templateLoading, setTemplateLoading] = useState(true);
   const [templateError, setTemplateError] = useState(false);
   const [customSchemas, setCustomSchemas] = useState<Record<string, SchemaField[]>>(() =>
-    loadCustomSchemas(),
+    IS_DEMO_MODE ? {} : loadCustomSchemas(),
   );
-  const [pendingSyncByTemplate, setPendingSyncByTemplate] = useState<
-    Record<string, PendingTemplateSync>
-  >({});
-  const [sessionHydrated, setSessionHydrated] = useState(IS_DEMO_MODE);
-  const sessionIdRef = useRef<string | null>(null);
-  const pendingRecovery = useRef<PersistedDocSnapshot[]>([]);
-  const activeIdRef = useRef(activeId);
-  activeIdRef.current = activeId;
-  const docsRef = useRef<DocState[]>(docs);
-  docsRef.current = docs;
-
-  // 内置模板字段覆盖与用户自建模板分键持久化（避免双数据源冲突）
+  const [pendingSyncByTemplate, setPendingSyncByTemplate] = useState<Record<string, PendingTemplateSync>>({});
+  const session = useResultSession(
+    { docs, docsRef, setDocs, patch, activeId, replaceDocs },
+    templateLoading,
+    library,
+    activeTemplateId,
+    setActiveTemplateId,
+    showToast,
+    lang === "zh",
+  );
+  const v2 = IS_DEMO_MODE || !!session.caps?.features.results_v2;
+  const [extraction, setExtraction] = useState<ExtractionRequest>();
+  const extractionDoc = extraction && docs.find((d) => d.doc_id === extraction.docId);
+  const [libraryReady, setLibraryReady] = useState(false);
+  const librarySaved = useRef(customTemplates);
   useEffect(() => {
-    saveCustomSchemas(customSchemas);
-  }, [customSchemas]);
+    if (!session.hydrated || libraryReady) return;
+    if (IS_DEMO_MODE) {
+      setLibraryReady(true);
+      return;
+    }
+    try {
+      const loaded = v2 ? loadTemplateLibrary(loadCustomTemplates()) : loadCustomTemplates();
+      setCustomTemplates(loaded);
+      librarySaved.current = loaded;
+      setLibraryReady(true);
+      if (!docsRef.current.length && v2) {
+        const id = loadActiveTemplateId();
+        if (loaded.some((t) => t.id === id)) setActiveTemplateId(id);
+      }
+    } catch {
+      session.setProblem("CORRUPT_SNAPSHOT");
+    }
+  }, [session.hydrated, libraryReady, v2, docsRef, session.setProblem]);
+  useEffect(() => {
+    if (!libraryReady || librarySaved.current === customTemplates || IS_DEMO_MODE) return;
+    try {
+      if (v2) saveTemplateLibrary(customTemplates, loadCustomTemplates());
+      else saveCustomTemplates(customTemplates);
+      librarySaved.current = customTemplates;
+    } catch {
+      session.setProblem("SAVE_FAILED");
+    }
+  }, [customTemplates, libraryReady, v2, session.setProblem, session.saveAttempt]);
+  const demoDocsCacheRef = useRef<Record<string, DocState[]>>({});
+  const templates = useMemo(() => {
+    // Preserve session-only examples while switching between demo documents.
+    const sources = IS_DEMO_MODE ? [...docs, ...Object.values(demoDocsCacheRef.current).flat()] : docs;
+    return workspaceTemplates(library, sources, customSchemas);
+  }, [library, docs, customSchemas]);
+  templatesRef.current = templates;
+
+  const lastSavedSchemas = useRef(customSchemas);
+  useEffect(() => {
+    if (!libraryReady || IS_DEMO_MODE || lastSavedSchemas.current === customSchemas) return;
+    try {
+      saveCustomSchemas(customSchemas);
+      lastSavedSchemas.current = customSchemas;
+    } catch (e) {
+      session.setProblem(
+        e instanceof Error && e.message === "CORRUPT_SNAPSHOT" ? "CORRUPT_SNAPSHOT" : "SAVE_FAILED",
+      );
+    }
+  }, [customSchemas, libraryReady, session.setProblem, session.saveAttempt]);
 
   useEffect(() => {
-    saveCustomTemplates(customTemplates);
-  }, [customTemplates]);
-
-  useEffect(() => {
-    if (IS_DEMO_MODE || !activeTemplateId) return;
+    if (IS_DEMO_MODE || !activeTemplateId || !libraryReady) return;
     saveActiveTemplateId(activeTemplateId);
-  }, [activeTemplateId]);
-
-  const isKnownTemplateId = useCallback((id: string | undefined | null): id is string => {
-    if (!id) return false;
-    if (BUILTIN_TEMPLATE_IDS.has(id)) return true;
-    if (customTemplatesRef.current.some((tpl) => tpl.id === id)) return true;
-    if (templatesRef.current.some((tpl) => tpl.id === id)) return true;
-    return false;
-  }, []);
-
-  // 非 Demo 模式：页面刷新时核对后端 session_id，自动恢复同一次运行周期内的 PDF 与校对结果
-  useEffect(() => {
-    if (IS_DEMO_MODE) return;
-    const ctrl = new AbortController();
-
-    fetchSessionDocuments(ctrl.signal)
-      .then(async (session) => {
-        if (ctrl.signal.aborted) return;
-        sessionIdRef.current = session.session_id;
-        const saved = loadSessionSnapshot();
-
-        if (!saved || saved.session_id !== session.session_id || saved.docs.length === 0) {
-          clearSessionSnapshot();
-          setSessionHydrated(true);
-          return;
-        }
-
-        const liveIds = new Set(session.doc_ids);
-        const candidates = saved.docs.filter((d) => liveIds.has(d.doc_id));
-        if (candidates.length === 0) {
-          clearSessionSnapshot();
-          setSessionHydrated(true);
-          return;
-        }
-
-        const settled = await Promise.allSettled(
-          candidates.map((item) => fetchDocument(item.doc_id, ctrl.signal)),
-        );
-        if (ctrl.signal.aborted) return;
-
-        const restored: DocState[] = [];
-        for (let i = 0; i < candidates.length; i += 1) {
-          const outcome = settled[i];
-          if (outcome.status !== "fulfilled") continue;
-          const parsed = outcome.value;
-          const snap = candidates[i];
-          const normalizedStatus =
-            snap.status === "extracting"
-              ? Object.keys(snap.fields).length > 0
-                ? "extracted"
-                : "parsed"
-              : snap.status;
-          const candidateTplId = snap.template_id || saved.active_template_id || undefined;
-          const tplStillValid = !candidateTplId || isKnownTemplateId(candidateTplId);
-
-          restored.push({
-            doc_id: parsed.doc_id,
-            filename: parsed.filename,
-            template_id: tplStillValid ? candidateTplId : "invoice",
-            page_count: parsed.page_count,
-            pages: parsed.pages,
-            blocks: parsed.blocks,
-            warnings: mergeWarnings(parsed.warnings, tplStillValid ? snap.warnings : []),
-            status: tplStillValid ? normalizedStatus : (parsed.pages.length > 0 ? "parsed" : normalizedStatus),
-            error: tplStillValid ? snap.error : undefined,
-            fields: tplStillValid ? snap.fields : {},
-            verified: tplStillValid ? snap.verified : false,
-          });
-        }
-
-        // A transient fetch failure must not erase edits for the unavailable documents.
-        pendingRecovery.current = candidates.filter((_, i) => settled[i].status === "rejected");
-        if (pendingRecovery.current.length) showToast(tRef.current("toast.restorePending"));
-        if (restored.length > 0 && docsRef.current.length === 0) {
-          const nextActiveId =
-            saved.active_doc_id && restored.some((d) => d.doc_id === saved.active_doc_id)
-              ? saved.active_doc_id
-              : restored[0].doc_id;
-          const nextActiveDoc = restored.find((d) => d.doc_id === nextActiveId);
-          const restoredTplId =
-            nextActiveDoc?.template_id ||
-            (isKnownTemplateId(saved.active_template_id) ? saved.active_template_id : "invoice");
-          if (restoredTplId) {
-            setActiveTemplateId(restoredTplId);
-          }
-          replaceDocs(restored, nextActiveId);
-        } else if (restored.length > 0) {
-          // Files imported while the previous queue was loading keep their selection.
-          replaceDocs([...restored, ...docsRef.current], activeIdRef.current);
-        }
-        setSessionHydrated(true);
-      })
-      .catch(() => {
-        // 网络错误或 aborted 时不清除已有快照，避免误删
-      });
-
-    return () => ctrl.abort();
-  }, [replaceDocs, isKnownTemplateId, showToast]);
-
-  // 非 Demo 模式：同步文档状态与校对结果到 localStorage（仅存轻量元数据，不含 pages/blocks）
-  useEffect(() => {
-    if (IS_DEMO_MODE || !sessionHydrated || !sessionIdRef.current) return;
-    saveSessionSnapshot(sessionIdRef.current, activeTemplateId, activeId, docs, pendingRecovery.current);
-  }, [sessionHydrated, activeTemplateId, activeId, docs]);
+  }, [activeTemplateId, libraryReady]);
 
   // 离线 Demo 数据包与各模板会话缓存（切换模板保留当次人工编辑）
   const demoBundleRef = useRef<DemoBundle | null>(null);
-  const demoDocsCacheRef = useRef<Record<string, DocState[]>>({});
   const [demoPdfFiles, setDemoPdfFiles] = useState<Record<string, string> | undefined>(undefined);
 
   const loadTemplates = useCallback(() => {
@@ -413,10 +422,10 @@ export default function App() {
 
     if (IS_DEMO_MODE) {
       let alive = true;
-      import("./data/demoData")
-        .then((mod) => {
+      Promise.all([loadDemoData(), loadDemoOrders()])
+        .then(([mod, orders]) => {
           if (!alive) return;
-          const bundle = mod.DEMO_BUNDLE;
+          const bundle = orders.withOrders(mod.DEMO_BUNDLE);
           demoBundleRef.current = bundle;
           setDemoPdfFiles(bundle.pdfFiles);
           const builtins = bundle.templates.map((tpl) => ({ ...tpl, builtin: true }));
@@ -432,8 +441,7 @@ export default function App() {
               : firstId;
           setActiveTemplateId(nextId);
           if (nextId) {
-            const seed =
-              demoDocsCacheRef.current[nextId] ?? cloneDocs(bundle.docsByTemplate[nextId] ?? []);
+            const seed = demoDocsCacheRef.current[nextId] ?? cloneDocs(bundle.docsByTemplate[nextId] ?? []);
             demoDocsCacheRef.current[nextId] = seed;
             replaceDocs(seed, seed[0]?.doc_id ?? null);
           }
@@ -462,7 +470,11 @@ export default function App() {
         ]);
         const fallbackId = builtins[0]?.id ?? customTemplatesRef.current[0]?.id ?? "";
         setActiveTemplateId((cur) => {
-          if (cur && validIds.has(cur)) return cur;
+          if (
+            cur &&
+            (validIds.has(cur) || docsRef.current.some((d) => isV2(d) && d.binding.template_id === cur))
+          )
+            return cur;
           return fallbackId;
         });
       })
@@ -498,6 +510,7 @@ export default function App() {
 
   const resolveDocTemplateId = useCallback(
     (doc: DocState | null | undefined): string => {
+      if (isV2(doc)) return doc.binding.template_id ?? "";
       if (
         doc?.template_id &&
         (templates.some((tpl) => tpl.id === doc.template_id) ||
@@ -518,10 +531,7 @@ export default function App() {
     () => (activeTemplate ? getRawSchemaForTemplate(activeTemplate.id) : []),
     [activeTemplate, getRawSchemaForTemplate],
   );
-  const activeSchema = useMemo(
-    () => projectSchema(rawActiveSchema, lang),
-    [rawActiveSchema, lang],
-  );
+  const activeSchema = useMemo(() => projectSchema(rawActiveSchema, lang), [rawActiveSchema, lang]);
   const activeTemplateName = activeTemplate
     ? lang === "en"
       ? activeTemplate.name_en
@@ -574,6 +584,76 @@ export default function App() {
   const dragActiveRef = useRef(false);
 
   const active = docs.find((d) => d.doc_id === activeId) ?? null;
+  const chosenTemplate = useRef("");
+  const documentWorkspace = { docs, docsRef, setDocs, patch, activeId, setActiveId };
+  const imports = useDocumentImport({
+    w: documentWorkspace,
+    session,
+    zh: lang === "zh",
+    notify: showToast,
+    selectTemplate: setActiveTemplateId,
+  });
+  const findRule = (id: string) => {
+    const tpl = templatesRef.current.find((t) => t.id === id);
+    if (!tpl) return;
+    return {
+      ...tpl,
+      schema: getRawSchemaForTemplate(id),
+      template_revision: tpl.template_revision ?? 1,
+    };
+  };
+  const modelAccess: ModelAccess = {
+    enabled: !!session.caps?.features.smart_v2,
+    config: llmConfigured ? llmConfig : undefined,
+    revision: llmStore.config_revision ?? 0,
+    setup: () => setModelModalOpen(true),
+  };
+  const modelRef = useRef(modelAccess);
+  modelRef.current = modelAccess;
+  directRun.current = modelAccess.enabled
+    ? (...args) =>
+        directExtraction(session, documentWorkspace, lang, modelAccess, () => modelRef.current, ...args)
+    : undefined;
+  const batch = useApplyBatch({
+    w: documentWorkspace,
+    session,
+    checked: imports.checked,
+    rule: findRule,
+    lang,
+    model: modelAccess,
+    notify: showToast,
+  });
+  const canApply =
+    batch.enabled &&
+    isV2(active) &&
+    hasResult(active) &&
+    active.template_snapshot &&
+    !active.active_job_id &&
+    (!!active.template_snapshot.regions.length || modelAccess.enabled);
+  const applyOthers = canApply ? () => batch.open(currentRule(active), active.doc_id) : undefined;
+  const tool = useSelection(active, IS_DEMO_MODE || !!session.caps?.features.selection);
+  const jobs = useRecognitionJobs({
+    w: documentWorkspace,
+    session,
+    zh: lang === "zh",
+    notify: showToast,
+    accepted: tool.accepted,
+    classify: (d) => {
+      // Do not replace the blank template while a first-page selection is in progress.
+      if (tool.session?.doc_id === d.doc_id) return;
+      const match = handleDetectTemplate(d.blocks, d.filename);
+      const tpl = templates.find((t) => t.id === (match ?? activeTemplateId) && !isExtended(t));
+      return tpl ? { ...tpl, schema: getRawSchemaForTemplate(tpl.id) } : undefined;
+    },
+    selected: (d, tpl) =>
+      handleDocAutoClassified(
+        d.doc_id,
+        d.filename,
+        tpl.id,
+        docs.filter((item) => item.import_batch_id === d.import_batch_id).length,
+        true,
+      ),
+  });
 
   // 切换模板或文档后保持 activeFieldKey 有效
   useEffect(() => {
@@ -587,29 +667,93 @@ export default function App() {
     });
   }, [activeSchema]);
 
-  const issueFocus = useCallback((docId: string, fieldKey: string, citationIndex = 0, fromBbox = false) => {
-    focusSeqRef.current += 1;
-    setActiveFieldKey(fieldKey);
-    setFocusRequest({ docId, key: fieldKey, citationIndex, token: focusSeqRef.current, fromBbox });
-  }, []);
+  const issueFocus = useCallback(
+    (
+      docId: string,
+      fieldKey: string,
+      citationIndex = 0,
+      fromBbox = false,
+      row_id: string | null = null,
+      original = false,
+    ) => {
+      focusSeqRef.current += 1;
+      setActiveFieldKey(fieldKey);
+      setFocusRequest({
+        docId,
+        key: fieldKey,
+        citationIndex,
+        token: focusSeqRef.current,
+        fromBbox,
+        row_id,
+        original,
+      });
+    },
+    [],
+  );
+
+  function commitSelection(p: SelectionDraft, options: PickOptions) {
+    const live = docsRef.current.find((item) => item.doc_id === p.doc_id);
+    if (!isV2(live) || live !== active) throw new Error("REVISION_CONFLICT");
+    const { next, undo, saved, target } = pickTransaction(live, p, options);
+    patch(live.doc_id, (d) => attachResult(d, next, undo));
+    if (saved) setCustomTemplates((list) => [...list, saved]);
+    if (next.binding.template_id) setActiveTemplateId(next.binding.template_id);
+    tool.finish(target);
+    setFilterWarningsOnly(false);
+    setViewMode("form");
+    issueFocus(next.doc_id, target.key, 0, false, target.row_id);
+    showToast(lang === "zh" ? "已填入，原文位置已保留" : "Filled with source location");
+  }
+
+  async function importTable(
+    p: SelectionDraft,
+    preview: Snapshot,
+    trial: Trial | null,
+    signal: AbortSignal,
+    name?: string,
+  ) {
+    const live = docsRef.current.find((item) => item.doc_id === p.doc_id);
+    if (!isV2(live) || live.doc_id !== active?.doc_id || !preview.template_snapshot)
+      throw new Error("REVISION_CONFLICT");
+    checkPick(live, p);
+    const { next, undo } = commitChange(live, preview);
+    if (IS_DEMO_MODE) {
+      if (signal.aborted) return;
+      patch(live.doc_id, (d) => attachResult(d, next, undo));
+    } else {
+      if (!trial) throw new Error("CANDIDATE_EXPIRED");
+      await session.commitAtomic(live, next, { undo, job: { ...trial.job, status: "applied" }, signal });
+    }
+    const t = preview.template_snapshot;
+    if (name) setCustomTemplates((list) => [...list, sampleTemplate(t, name)]);
+    if (next.binding.template_id) setActiveTemplateId(next.binding.template_id);
+    tool.finish(next.rows.length ? { key: t.row_schema[0].key, row_id: next.rows[0].row_id } : null);
+    setFilterWarningsOnly(false);
+    setViewMode("form");
+    if (next.rows.length) issueFocus(next.doc_id, t.row_schema[0].key, 0, false, next.rows[0].row_id);
+    showToast(
+      lang === "zh" ? "已导入 " + next.rows.length + " 行" : "Imported " + enCount(next.rows.length, "row"),
+    );
+  }
 
   // 右侧字段选择 -> 左侧居中高亮
   const handleSelectFieldFromForm = useCallback(
-    (fieldKey: string, citationIndex = 0) => {
+    (fieldKey: string, citationIndex = 0, original = false) => {
       if (!active) {
         setActiveFieldKey(fieldKey);
         return;
       }
-      issueFocus(active.doc_id, fieldKey, citationIndex, false);
+      issueFocus(active.doc_id, fieldKey, citationIndex, false, null, original);
     },
     [active, issueFocus],
   );
 
   // 左侧 PDF 高亮框点击 -> 右侧同步定位字段 / 汇总表单元格
   const handleSelectFieldFromPdf = useCallback(
-    (fieldKey: string, fromBbox: boolean) => {
+    (fieldKey: string, fromBbox: boolean, row_id: string | null, index: number, original = false) => {
       if (!active) return;
-      issueFocus(active.doc_id, fieldKey, 0, fromBbox);
+      issueFocus(active.doc_id, fieldKey, index, fromBbox, row_id, original);
+      if (tool.session?.preview || (isV2(active) && active.structure !== "single")) return;
       if (fromBbox) {
         if (viewMode === "form" && filterWarningsOnly && !isFieldNeedsReview(active.fields[fieldKey])) {
           setFilterWarningsOnly(false);
@@ -617,7 +761,9 @@ export default function App() {
         const behavior = matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
         requestAnimationFrame(() => {
           if (viewMode === "form") {
-            const card = document.querySelector<HTMLElement>(`.field-card[data-key="${CSS.escape(fieldKey)}"]`);
+            const card = document.querySelector<HTMLElement>(
+              `.field-card[data-key="${CSS.escape(fieldKey)}"]`,
+            );
             card?.scrollIntoView({ behavior, block: "center" });
           } else {
             const cell = document.querySelector<HTMLElement>(
@@ -628,12 +774,12 @@ export default function App() {
         });
       }
     },
-    [active, issueFocus, viewMode, filterWarningsOnly],
+    [active, issueFocus, viewMode, filterWarningsOnly, tool.session?.preview],
   );
 
   // 汇总表单击单元格 / 切换文档（跨模板时自动同步顶栏模板）
   const handleSelectDocCell = useCallback(
-    (docId: string, fieldKey?: string) => {
+    (docId: string, fieldKey?: string, row_id: string | null = null, index = 0, original = false) => {
       const target = docs.find((d) => d.doc_id === docId);
       const targetTplId = resolveDocTemplateId(target);
       if (!IS_DEMO_MODE && targetTplId && targetTplId !== activeTemplateId) {
@@ -643,7 +789,7 @@ export default function App() {
       const targetSchema = getSchemaForTemplate(targetTplId);
       setActiveId(docId);
       if (fieldKey) {
-        issueFocus(docId, fieldKey, 0, false);
+        issueFocus(docId, fieldKey, index, false, row_id, original);
       } else {
         const key =
           (activeFieldKey && targetSchema.some((s) => s.key === activeFieldKey) ? activeFieldKey : null) ??
@@ -652,7 +798,15 @@ export default function App() {
         if (key) issueFocus(docId, key, 0, false);
       }
     },
-    [setActiveId, docs, activeFieldKey, activeTemplateId, resolveDocTemplateId, getSchemaForTemplate, issueFocus],
+    [
+      setActiveId,
+      docs,
+      activeFieldKey,
+      activeTemplateId,
+      resolveDocTemplateId,
+      getSchemaForTemplate,
+      issueFocus,
+    ],
   );
 
   const handleSelectSidebarDoc = useCallback(
@@ -675,14 +829,14 @@ export default function App() {
   // 切换模板：Demo 模式切换示例队列；本地模式仅切换到该模板下的文档，避免跨分类误报“补提”
   const handleSelectTemplate = useCallback(
     (nextId: string) => {
+      chosenTemplate.current = nextId;
       if (nextId === activeTemplateId) return;
       if (IS_DEMO_MODE && demoBundleRef.current) {
         if (activeTemplateId) {
           demoDocsCacheRef.current[activeTemplateId] = docs;
         }
         const nextDocs =
-          demoDocsCacheRef.current[nextId] ??
-          cloneDocs(demoBundleRef.current.docsByTemplate[nextId] ?? []);
+          demoDocsCacheRef.current[nextId] ?? cloneDocs(demoBundleRef.current.docsByTemplate[nextId] ?? []);
         demoDocsCacheRef.current[nextId] = nextDocs;
         setActiveTemplateId(nextId);
         setFilterWarningsOnly(false);
@@ -709,8 +863,36 @@ export default function App() {
       if (!target) return;
       const tpl = templates.find((item) => item.id === nextTplId);
       if (!tpl) return;
-      const hadFields = setDocTemplate(docId, nextTplId);
-      if (docId === activeId) {
+      if (isV2(target)) {
+        if (hasResult(target)) {
+          if (tpl.default_method === "fixed" || modelAccess.enabled) {
+            setExtraction({ docId, preset: { ...tpl, schema: getRawSchemaForTemplate(tpl.id) } });
+            return;
+          }
+          showToast(
+            lang === "zh"
+              ? "已保留原结果。请先预览新模板的提取结果。"
+              : "Original results kept. Preview the replacement first.",
+          );
+          return;
+        }
+        const template = templateDefinition({ ...tpl, schema: getRawSchemaForTemplate(tpl.id) });
+        if (
+          !session.change(docId, {
+            type: "bind",
+            template,
+            binding: {
+              template_id: tpl.id,
+              template_revision: tpl.template_revision ?? 1,
+              origin: "explicit",
+            },
+          })
+        )
+          return;
+      }
+      const hadFields = !isV2(target) && setDocTemplate(docId, nextTplId);
+      if (docId === activeId || !activeId) {
+        setActiveId(docId);
         setActiveTemplateId(nextTplId);
         setFilterWarningsOnly(false);
       }
@@ -721,12 +903,46 @@ export default function App() {
           : t("toast.docTemplateChanged", { name: target.filename, tpl: tplLabel }),
       );
     },
-    [docs, templates, setDocTemplate, activeId, lang, showToast, t],
+    [
+      docs,
+      templates,
+      setDocTemplate,
+      activeId,
+      lang,
+      showToast,
+      t,
+      getRawSchemaForTemplate,
+      session.change,
+      modelAccess.enabled,
+    ],
   );
 
   // 删除文档：若删除当前选中项且相邻文档属其他模板，同步顶栏模板
   const handleRemoveDoc = useCallback(
-    (docId: string) => {
+    async (docId: string) => {
+      const target = docsRef.current.find((d) => d.doc_id === docId);
+      if (isV2(target) && !IS_DEMO_MODE) {
+        if (
+          hasResult(target) &&
+          !window.confirm(
+            lang === "zh" ? "删除此文档及其校对结果？" : "Delete this document and its reviewed results?",
+          )
+        )
+          return;
+        try {
+          if (target.kind) await deleteV2(docId, target.base_revision);
+          else await deleteDocument(docId);
+          jobs.forget(target);
+          await session.erase(target);
+        } catch {
+          showToast(
+            lang === "zh"
+              ? "删除未完成，已保留校对副本。"
+              : "Deletion was incomplete. The review copy was kept.",
+          );
+          return;
+        }
+      }
       if (!IS_DEMO_MODE && docId === activeId) {
         const idx = docs.findIndex((d) => d.doc_id === docId);
         const remaining = docs.filter((d) => d.doc_id !== docId);
@@ -735,9 +951,21 @@ export default function App() {
           setActiveTemplateId(nextDoc.template_id);
         }
       }
-      removeDoc(docId);
+      imports.forget(docId);
+      removeDoc(docId, isV2(target));
     },
-    [activeId, docs, templates, removeDoc],
+    [
+      activeId,
+      docs,
+      templates,
+      removeDoc,
+      session.erase,
+      lang,
+      showToast,
+      docsRef,
+      jobs.forget,
+      imports.forget,
+    ],
   );
 
   // 切换左侧分类筛选条（带计数）
@@ -766,9 +994,7 @@ export default function App() {
           ? docsRef.current
           : (demoDocsCacheRef.current[tplId] ?? demoBundleRef.current?.docsByTemplate[tplId] ?? [])
         : docsRef.current.filter((d) => resolveDocTemplateId(d) === tplId);
-      const hasExtractedDocs = tplDocsForCheck.some(
-        (d) => Object.keys(d.fields).length > 0 && !d.doc_id.startsWith("local_"),
-      );
+      const hasExtractedDocs = tplDocsForCheck.some((d) => hasResult(d) && !d.doc_id.startsWith("local_"));
 
       setPendingSyncByTemplate((prev) => {
         const existing = prev[tplId];
@@ -778,13 +1004,13 @@ export default function App() {
           delete next[tplId];
           return next;
         }
-        const mergedAdded = Array.from(
-          new Set([...(existing?.addedKeys ?? []), ...addedKeys]),
-        ).filter((k) => nextKeySet.has(k));
+        const mergedAdded = Array.from(new Set([...(existing?.addedKeys ?? []), ...addedKeys])).filter((k) =>
+          nextKeySet.has(k),
+        );
         const addedSet = new Set(mergedAdded);
-        const mergedChanged = Array.from(
-          new Set([...(existing?.changedKeys ?? []), ...changedKeys]),
-        ).filter((k) => nextKeySet.has(k) && !addedSet.has(k));
+        const mergedChanged = Array.from(new Set([...(existing?.changedKeys ?? []), ...changedKeys])).filter(
+          (k) => nextKeySet.has(k) && !addedSet.has(k),
+        );
 
         if (mergedAdded.length === 0 && mergedChanged.length === 0) {
           if (!existing) return prev;
@@ -806,6 +1032,35 @@ export default function App() {
     [resolveDocTemplateId],
   );
 
+  const syncDefinition = useCallback(
+    (tpl: TemplatePreset) => {
+      const next = templateDefinition(tpl);
+      const frozen = uid("session");
+      setDocs((items) =>
+        items.map((d) => (isV2(d) && d.template_id === tpl.id ? updateDefinition(d, next, frozen) : d)),
+      );
+      const id = docsRef.current.find((d) => d.doc_id === activeId)?.template_id;
+      if (id === frozen) {
+        setActiveTemplateId(frozen);
+        showToast(
+          lang === "zh"
+            ? "旧字段及结果已保留在会话快照中。"
+            : "The previous fields and results were preserved in a session copy.",
+        );
+      }
+    },
+    [setDocs, docsRef, activeId, showToast, lang],
+  );
+  const applyTemplate = useCallback(
+    (tpl: TemplatePreset) => {
+      if (!tpl.row_schema?.length)
+        recordTemplateSchemaDiff(tpl.id, getRawSchemaForTemplate(tpl.id), tpl.schema);
+      syncDefinition(tpl);
+      setCustomTemplates((items) => items.map((t) => (t.id === tpl.id ? { ...t, ...tpl } : t)));
+    },
+    [syncDefinition, getRawSchemaForTemplate, recordTemplateSchemaDiff],
+  );
+
   // 保存 Schema 编辑（区分存储边界：内置模板写 citegrid_custom_schemas，自定义模板直接写自身 schema）
   const handleApplySchemas = useCallback(
     (updates: Record<string, SchemaField[]>) => {
@@ -817,6 +1072,8 @@ export default function App() {
       for (const [tplId, nextSchema] of Object.entries(updates)) {
         const prevRaw = getRawSchemaForTemplate(tplId);
         recordTemplateSchemaDiff(tplId, prevRaw, nextSchema);
+        const definition = templatesRef.current.find((t) => t.id === tplId);
+        if (definition) syncDefinition({ ...definition, schema: nextSchema });
         const isCustom =
           customTemplatesRef.current.some((tpl) => tpl.id === tplId) ||
           templatesRef.current.find((tpl) => tpl.id === tplId)?.builtin === false;
@@ -832,9 +1089,7 @@ export default function App() {
       }
       if (Object.keys(customUpdates).length > 0) {
         setCustomTemplates((prev) =>
-          prev.map((tpl) =>
-            customUpdates[tpl.id] ? { ...tpl, schema: customUpdates[tpl.id] } : tpl,
-          ),
+          prev.map((tpl) => (customUpdates[tpl.id] ? { ...tpl, schema: customUpdates[tpl.id] } : tpl)),
         );
       }
 
@@ -849,18 +1104,17 @@ export default function App() {
         showToast(t("schema.updated", { n: firstUpdated.length }));
       }
     },
-    [activeTemplate, getRawSchemaForTemplate, recordTemplateSchemaDiff, showToast, t],
+    [activeTemplate, getRawSchemaForTemplate, recordTemplateSchemaDiff, showToast, t, syncDefinition],
   );
 
   const handleResetSchema = useCallback(
     (templateId: string) => {
       if (!templateId) return;
-      const builtinTpl = templatesRef.current.find(
-        (tpl) => tpl.id === templateId && tpl.builtin !== false,
-      );
+      const builtinTpl = templatesRef.current.find((tpl) => tpl.id === templateId && tpl.builtin !== false);
       if (builtinTpl) {
         const prevRaw = getRawSchemaForTemplate(templateId);
         recordTemplateSchemaDiff(templateId, prevRaw, builtinTpl.schema);
+        syncDefinition(builtinTpl);
       }
       setCustomSchemas((prev) => {
         if (!(templateId in prev)) return prev;
@@ -870,12 +1124,16 @@ export default function App() {
       });
       showToast(t("schema.resetDone"));
     },
-    [getRawSchemaForTemplate, recordTemplateSchemaDiff, showToast, t],
+    [getRawSchemaForTemplate, recordTemplateSchemaDiff, showToast, t, syncDefinition],
   );
 
   // 新建 / AI 存为新模板 / 导入自定义模板
   const handleCreateCustomTemplate = useCallback(
     (newTpl: TemplatePreset, sampleDocId?: string | null) => {
+      if (!v2 && isExtended(newTpl)) {
+        showToast(lang === "zh" ? "请先升级本地服务。" : "Update the local server first.");
+        return;
+      }
       const normalized: TemplatePreset = {
         ...newTpl,
         builtin: false,
@@ -905,10 +1163,14 @@ export default function App() {
         return;
       }
 
+      if (v2 && sampleDocId && docsRef.current.some((d) => d.doc_id === sampleDocId)) {
+        // Saving a draft has no side effect on its sample. Binding happens with the reviewed extraction.
+        return;
+      }
       let boundSampleDocId: string | null = null;
-      if (sampleDocId) {
+      if (sampleDocId && !v2) {
         const sampleDoc = docsRef.current.find((d) => d.doc_id === sampleDocId);
-        if (sampleDoc && sampleDoc.status === "parsed" && Object.keys(sampleDoc.fields).length === 0) {
+        if (sampleDoc && sampleDoc.status === "parsed" && !hasResult(sampleDoc)) {
           setDocTemplate(sampleDoc.doc_id, normalized.id);
           boundSampleDocId = sampleDoc.doc_id;
         }
@@ -926,7 +1188,7 @@ export default function App() {
         setActiveId(firstMatch?.doc_id ?? null);
       }
     },
-    [replaceDocs, setDocTemplate, setActiveId],
+    [replaceDocs, setDocTemplate, setActiveId, v2, lang, showToast, docsRef],
   );
 
   // 重命名自定义模板
@@ -934,22 +1196,22 @@ export default function App() {
     (templateId: string, nextName: string) => {
       const trimmed = nextName.trim();
       if (!trimmed) return;
-      setCustomTemplates((prev) =>
-        prev.map((tpl) => {
-          if (tpl.id !== templateId) return tpl;
-          if (langRef.current === "en") {
-            const syncZh =
-              tpl.name === tpl.name_en || /^自定义模板(\s+\d+)?$/.test(tpl.name.trim());
-            return { ...tpl, name_en: trimmed, name: syncZh ? trimmed : tpl.name };
-          }
-          const syncEn =
-            tpl.name_en === tpl.name || /^Custom Template(\s+\d+)?$/i.test(tpl.name_en.trim());
-          return { ...tpl, name: trimmed, name_en: syncEn ? trimmed : tpl.name_en };
-        }),
-      );
+      const tpl = templatesRef.current.find((item) => item.id === templateId);
+      if (!tpl) return;
+      const target = { ...tpl, template_revision: (tpl.template_revision ?? 1) + 1 };
+      if (langRef.current === "en") {
+        if (tpl.name === tpl.name_en || /^自定义模板(\s+\d+)?$/.test(tpl.name.trim())) target.name = trimmed;
+        target.name_en = trimmed;
+      } else {
+        if (tpl.name_en === tpl.name || /^Custom Template(\s+\d+)?$/i.test(tpl.name_en.trim()))
+          target.name_en = trimmed;
+        target.name = trimmed;
+      }
+      if (v2 && hasDefinition(target)) syncDefinition(target);
+      setCustomTemplates((prev) => prev.map((t) => (t.id === templateId ? target : t)));
       showToast(t("schema.tpl.renamedToast", { name: trimmed }));
     },
-    [showToast, t],
+    [showToast, t, v2, syncDefinition],
   );
 
   // 删除自定义模板（关联文档安全回退 template_id）
@@ -967,6 +1229,7 @@ export default function App() {
           : fallbackTpl.name
         : "";
 
+      if (v2 && !IS_DEMO_MODE) setDocs((items) => freezeBindings(items, templateId));
       setCustomTemplates((prev) => prev.filter((tpl) => tpl.id !== templateId));
       setPendingSyncByTemplate((prev) => {
         if (!(templateId in prev)) return prev;
@@ -976,8 +1239,7 @@ export default function App() {
       });
       delete demoDocsCacheRef.current[templateId];
 
-      const reassignedCount =
-        !IS_DEMO_MODE && fallbackId ? reassignDocsTemplate(templateId, fallbackId) : 0;
+      const reassignedCount = !IS_DEMO_MODE && fallbackId ? reassignDocsTemplate(templateId, fallbackId) : 0;
 
       if (sidebarFilterRef.current === templateId) {
         setSidebarFilter("all");
@@ -1013,45 +1275,50 @@ export default function App() {
           : t("schema.tpl.deletedToast", { name: targetLabel }),
       );
     },
-    [reassignDocsTemplate, replaceDocs, setActiveId, showToast, t],
+    [reassignDocsTemplate, replaceDocs, setActiveId, showToast, t, v2, setDocs],
   );
 
   // 保存某个供应商槽位配置并立即设为当前启用
   const handleSaveModelProfile = useCallback(
     (provider: LLMProviderId, next: LLMConfig) => {
-      setLlmStore((prev) => {
-        const updated: LLMProfilesStore = {
-          version: 1,
-          active_provider: provider,
-          profiles: {
-            ...prev.profiles,
-            [provider]: next,
-          },
-        };
+      const updated: LLMProfilesStore = {
+        version: 1,
+        config_revision: nextConfigRevision(llmStore, provider, next),
+        active_provider: provider,
+        profiles: { ...llmStore.profiles, [provider]: next },
+      };
+      try {
         saveLlmProfilesStore(updated);
-        return updated;
-      });
-      showToast(
-        t("model.saved", { label: `${inferProviderLabel(next.base_url)} · ${next.model}` }),
-      );
+      } catch {
+        return false;
+      }
+      setLlmStore(updated);
+      showToast(t("model.saved", { label: `${inferProviderLabel(next.base_url)} · ${next.model}` }));
+      return true;
     },
-    [showToast, t],
+    [llmStore, showToast, t],
   );
 
   // 点击已配好的 Tab 立即切换当前启用模型
   const handleSwitchModelProvider = useCallback(
     (provider: LLMProviderId) => {
       const targetCfg = llmStore.profiles[provider];
-      if (!targetCfg || !isProfileConfigured(provider, targetCfg)) return;
+      if (!targetCfg || !isProfileConfigured(provider, targetCfg)) return false;
       const updated: LLMProfilesStore = {
         ...llmStore,
+        config_revision: nextConfigRevision(llmStore, provider, targetCfg),
         active_provider: provider,
       };
-      saveLlmProfilesStore(updated);
+      try {
+        saveLlmProfilesStore(updated);
+      } catch {
+        return false;
+      }
       setLlmStore(updated);
       showToast(
         t("model.switched", { label: `${inferProviderLabel(targetCfg.base_url)} · ${targetCfg.model}` }),
       );
+      return true;
     },
     [llmStore, showToast, t],
   );
@@ -1068,10 +1335,35 @@ export default function App() {
         sidebarFilter !== "all" && templates.some((tpl) => tpl.id === sidebarFilter)
           ? sidebarFilter
           : activeTemplateId;
-      addFiles(list, defaultTplId);
+      if (!session.hydrated) {
+        showToast(lang === "zh" ? "正在恢复文档，请稍后再试。" : "Restoring documents. Try again shortly.");
+        return;
+      }
+      if (imports.enabled) {
+        const tpl = templates.find((t) => t.id === defaultTplId);
+        const explicit = sidebarFilter !== "all" || chosenTemplate.current === defaultTplId;
+        imports.add(
+          Array.from(list),
+          tpl ? { ...tpl, schema: getRawSchemaForTemplate(tpl.id) } : undefined,
+          explicit,
+        );
+      } else addFiles(list, defaultTplId);
     },
-    [addFiles, sidebarFilter, templates, activeTemplateId, showToast, t],
+    [
+      addFiles,
+      sidebarFilter,
+      templates,
+      activeTemplateId,
+      showToast,
+      t,
+      imports.add,
+      imports.enabled,
+      session.hydrated,
+      lang,
+      getRawSchemaForTemplate,
+    ],
   );
+  useImagePaste(imports.enabled, handleAddFiles, lang === "zh", showToast);
 
   // 提取操作（每份文档按自己绑定的模板 Schema 提取）
   const ensureLlmConfigured = useCallback(() => {
@@ -1086,8 +1378,21 @@ export default function App() {
       showToast(t("demo.toastExtract"));
       return;
     }
+    if (
+      batch.enabled &&
+      activeTemplate &&
+      (activeTemplate.default_method === "fixed" ||
+        (modelAccess.enabled && (!!activeTemplate.row_schema?.length || !!activeTemplate.regions?.length)))
+    ) {
+      const sample = docs.find(
+        (d) => d.binding?.template_id === activeTemplate.id && d.binding.origin === "sample" && hasResult(d),
+      );
+      const preset = findRule(activeTemplate.id);
+      if (preset) batch.open(preset, sample?.doc_id ?? null);
+      return;
+    }
     if (!ensureLlmConfigured()) return;
-    const ids = docs.map((d) => d.doc_id);
+    const ids = directQueue(docs, imports.checked, modelAccess.enabled);
     const queued = enqueueExtract(
       ids,
       (d) => getSchemaForTemplate(resolveDocTemplateId(d)),
@@ -1096,7 +1401,22 @@ export default function App() {
       (d) => getRawSchemaForTemplate(resolveDocTemplateId(d)),
     );
     if (queued === 0) showToast(t("toast.noParsedDocs"));
-  }, [docs, enqueueExtract, getSchemaForTemplate, getRawSchemaForTemplate, resolveDocTemplateId, llmConfig, ensureLlmConfigured, showToast, t]);
+  }, [
+    docs,
+    enqueueExtract,
+    getSchemaForTemplate,
+    getRawSchemaForTemplate,
+    resolveDocTemplateId,
+    llmConfig,
+    ensureLlmConfigured,
+    showToast,
+    t,
+    batch,
+    activeTemplate,
+    findRule,
+    imports.checked,
+    modelAccess.enabled,
+  ]);
 
   const handleExtractDoc = useCallback(
     (docId: string) => {
@@ -1104,18 +1424,35 @@ export default function App() {
         showToast(t("demo.toastExtract"));
         return;
       }
-      if (!ensureLlmConfigured()) return;
       const target = docs.find((d) => d.doc_id === docId);
+      if (
+        isV2(target) &&
+        target.template_snapshot &&
+        (target.template_snapshot.default_method === "fixed" ||
+          !!target.template_snapshot.regions.length ||
+          target.structure !== "single" ||
+          target.sourceStatus === "partial" ||
+          Object.values(target.fields).some(isProtected) ||
+          target.verified)
+      ) {
+        setExtraction({ docId });
+        return;
+      }
+      if (!ensureLlmConfigured()) return;
       const tplId = resolveDocTemplateId(target);
-      enqueueExtract(
-        [docId],
-        getSchemaForTemplate(tplId),
-        llmConfig,
-        tplId,
-        getRawSchemaForTemplate(tplId),
-      );
+      enqueueExtract([docId], getSchemaForTemplate(tplId), llmConfig, tplId, getRawSchemaForTemplate(tplId));
     },
-    [docs, enqueueExtract, getSchemaForTemplate, getRawSchemaForTemplate, resolveDocTemplateId, llmConfig, ensureLlmConfigured, showToast, t],
+    [
+      docs,
+      enqueueExtract,
+      getSchemaForTemplate,
+      getRawSchemaForTemplate,
+      resolveDocTemplateId,
+      llmConfig,
+      ensureLlmConfigured,
+      showToast,
+      t,
+    ],
   );
 
   const handleExtractFields = useCallback(
@@ -1124,9 +1461,23 @@ export default function App() {
         showToast(t("demo.toastExtract"));
         return;
       }
-      if (!ensureLlmConfigured()) return;
       if (fields.length === 0) return;
       const target = docs.find((d) => d.doc_id === docId);
+      if (
+        target?.template_snapshot &&
+        (target.template_snapshot.default_method === "fixed" ||
+          !!target.template_snapshot.regions.length ||
+          target.structure !== "single" ||
+          target.sourceStatus === "partial" ||
+          fields.some((f) => isProtected(target.fields[f.key])))
+      ) {
+        setExtraction({
+          docId,
+          targets: fields.map((f) => ({ key: f.key, scope: "document", row_id: null })),
+        });
+        return;
+      }
+      if (!ensureLlmConfigured()) return;
       const tplId = resolveDocTemplateId(target);
       const rawByKey = new Map(getRawSchemaForTemplate(tplId).map((f) => [f.key, f]));
       const rawFields = fields.map((f) => rawByKey.get(f.key) ?? f);
@@ -1143,7 +1494,17 @@ export default function App() {
         }
       });
     },
-    [docs, resolveDocTemplateId, getRawSchemaForTemplate, extractFields, llmConfig, ensureLlmConfigured, showToast, t, err],
+    [
+      docs,
+      resolveDocTemplateId,
+      getRawSchemaForTemplate,
+      extractFields,
+      llmConfig,
+      ensureLlmConfigured,
+      showToast,
+      t,
+      err,
+    ],
   );
 
   // M5 校对台原地微调提取说明/类型：写回当前模板 Schema（同步清理 desc_en）-> 立即强制重抽当前格 -> 若同模板有其他已提取文档则顶部轻提示
@@ -1177,6 +1538,8 @@ export default function App() {
         origRawField.desc_en !== updatedRawField.desc_en;
 
       if (schemaChanged) {
+        const tpl = templatesRef.current.find((t) => t.id === tplId);
+        if (tpl) syncDefinition({ ...tpl, schema: nextRawSchema });
         const isCustom =
           customTemplatesRef.current.some((tpl) => tpl.id === tplId) ||
           templatesRef.current.find((tpl) => tpl.id === tplId)?.builtin === false;
@@ -1197,6 +1560,23 @@ export default function App() {
       const fingerprintChanged =
         computeFieldFingerprint(origRawField) !== computeFieldFingerprint(updatedRawField);
 
+      if (isV2(targetDoc) && docsRef.current.find((d) => d.doc_id === docId)?.template_id !== tplId) {
+        // A type-changing edit may have frozen existing results in a session template.
+        const next = templatesRef.current.find((t) => t.id === tplId);
+        if (next) setExtraction({ docId, preset: { ...next, schema: nextRawSchema } });
+        return;
+      }
+      if (
+        targetDoc.template_snapshot &&
+        (targetDoc.template_snapshot.default_method === "fixed" ||
+          targetDoc.template_snapshot.regions.length ||
+          targetDoc.sourceStatus === "partial" ||
+          isProtected(targetDoc.fields[fieldKey]))
+      ) {
+        if (fingerprintChanged) recordTemplateSchemaDiff(tplId, prevRaw, nextRawSchema);
+        setExtraction({ docId, targets: [{ key: fieldKey, scope: "document", row_id: null }] });
+        return;
+      }
       if (!ensureLlmConfigured()) {
         if (fingerprintChanged) {
           recordTemplateSchemaDiff(tplId, prevRaw, nextRawSchema);
@@ -1209,7 +1589,7 @@ export default function App() {
           (d) =>
             d.doc_id !== docId &&
             resolveDocTemplateId(d) === tplId &&
-            Object.keys(d.fields).length > 0 &&
+            hasResult(d) &&
             !d.doc_id.startsWith("local_") &&
             d.status !== "parsing" &&
             d.status !== "extracting",
@@ -1220,15 +1600,13 @@ export default function App() {
             const nextKeySet = new Set(nextRawSchema.map((f) => f.key));
             const mergedAdded = (existing?.addedKeys ?? []).filter((k) => nextKeySet.has(k));
             const addedSet = new Set(mergedAdded);
-            const mergedChanged = Array.from(
-              new Set([...(existing?.changedKeys ?? []), fieldKey]),
-            ).filter((k) => nextKeySet.has(k) && !addedSet.has(k));
+            const mergedChanged = Array.from(new Set([...(existing?.changedKeys ?? []), fieldKey])).filter(
+              (k) => nextKeySet.has(k) && !addedSet.has(k),
+            );
 
             const keepInline =
               !existing ||
-              (existing.source === "inline" &&
-                existing.excludeDocId === docId &&
-                mergedAdded.length === 0);
+              (existing.source === "inline" && existing.excludeDocId === docId && mergedAdded.length === 0);
 
             return {
               ...prev,
@@ -1277,22 +1655,45 @@ export default function App() {
 
   const handleRetryDoc = useCallback(
     (docId: string) => {
+      if (imports.enabled && docId.startsWith("local_")) {
+        imports.retry(docId);
+        return;
+      }
       if (IS_DEMO_MODE) {
         showToast(t("demo.toastExtract"));
         return;
       }
-      if (!ensureLlmConfigured()) return;
       const target = docs.find((d) => d.doc_id === docId);
+      if (
+        isV2(target) &&
+        target.template_snapshot &&
+        (target.template_snapshot.default_method === "fixed" ||
+          !!target.template_snapshot.regions.length ||
+          target.structure !== "single" ||
+          target.sourceStatus === "partial" ||
+          Object.values(target.fields).some(isProtected) ||
+          target.verified)
+      ) {
+        setExtraction({ docId });
+        return;
+      }
+      if (!ensureLlmConfigured()) return;
       const tplId = resolveDocTemplateId(target);
-      retry(
-        docId,
-        getSchemaForTemplate(tplId),
-        llmConfig,
-        tplId,
-        getRawSchemaForTemplate(tplId),
-      );
+      retry(docId, getSchemaForTemplate(tplId), llmConfig, tplId, getRawSchemaForTemplate(tplId));
     },
-    [docs, retry, getSchemaForTemplate, getRawSchemaForTemplate, resolveDocTemplateId, llmConfig, ensureLlmConfigured, showToast, t],
+    [
+      docs,
+      retry,
+      imports.enabled,
+      imports.retry,
+      getSchemaForTemplate,
+      getRawSchemaForTemplate,
+      resolveDocTemplateId,
+      llmConfig,
+      ensureLlmConfigured,
+      showToast,
+      t,
+    ],
   );
 
   // 当前模板待补提 Schema 变更计算（驱动右侧校对区顶部非阻塞确认条）
@@ -1309,7 +1710,7 @@ export default function App() {
     const affectedDocs = templateDocs.filter(
       (d) =>
         (!isInline || d.doc_id !== entry.excludeDocId) &&
-        Object.keys(d.fields).length > 0 &&
+        hasResult(d) &&
         !d.doc_id.startsWith("local_") &&
         d.status !== "parsing" &&
         d.status !== "extracting",
@@ -1347,6 +1748,60 @@ export default function App() {
     });
   }, [activeTemplate]);
 
+  // v0.2 keeps its one-click path. A local region, a partial source or a forced
+  // replacement needs a preview before the first write, even for single records.
+  const previewColumns = (targets: DocState[], fields: SchemaField[], mode: SyncMode) => {
+    const keys = fields.map((f) => f.key);
+    const hasV2 = targets.some(isV2);
+    if (
+      batch.enabled &&
+      hasV2 &&
+      (mode === "force" || targets.some((d) => !supportsDirect(d, modelAccess.enabled)))
+    ) {
+      let eligible;
+      try {
+        eligible = syncGroup(targets, keys, mode);
+      } catch {
+        showToast(
+          lang === "zh"
+            ? "选中的文档使用了不同模板版本，请分开勾选补提。"
+            : "Select one template version at a time to update fields.",
+        );
+        return true;
+      }
+      const first = eligible[0];
+      if (!eligible.length) {
+        showToast(t("toast.columnNoEligible"));
+        return true;
+      }
+      batch.open(
+        currentRule(first),
+        null,
+        new Set(eligible.map((d) => d.doc_id)),
+        false,
+        first.template_snapshot?.default_method,
+        keys,
+        mode,
+      );
+      return true;
+    }
+    if (!ensureLlmConfigured()) return true;
+    if (mode !== "force") return false;
+    const n = targets.reduce((sum, d) => sum + keys.filter((key) => isProtected(d.fields[key])).length, 0);
+    const labels = fields.map((f) => f.label).join(lang === "zh" ? "、" : ", ");
+    return !window.confirm(
+      lang === "zh"
+        ? "将覆盖 " + targets.length + " 份文档中的「" + labels + "」，涉及 " + n + " 个受保护值。继续？"
+        : "Overwrite " +
+            labels +
+            " in " +
+            targets.length +
+            " documents, including " +
+            n +
+            " protected cells?",
+    );
+  };
+
   const handleBatchSyncSchema = useCallback(
     (scope: "all" | "current", overwriteEdited: boolean) => {
       if (!activePendingSyncInfo || !activeTemplate) return;
@@ -1355,8 +1810,6 @@ export default function App() {
         setLocalModalOpen(true);
         return;
       }
-      if (!ensureLlmConfigured()) return;
-
       const keySet = new Set(activePendingSyncInfo.targetKeys);
       const targetProjected = activeSchema.filter((f) => keySet.has(f.key));
       const targetRaw = rawActiveSchema.filter((f) => keySet.has(f.key));
@@ -1370,13 +1823,16 @@ export default function App() {
           ? active && activePendingSyncInfo.affectedDocs.some((d) => d.doc_id === active.doc_id)
             ? [active]
             : []
-          : activePendingSyncInfo.affectedDocs;
+          : activePendingSyncInfo.affectedDocs.filter(
+              (d) => !imports.checked.size || imports.checked.has(d.doc_id),
+            );
 
       if (targetDocs.length === 0) {
         showToast(t("toast.noParsedDocs"));
         return;
       }
 
+      if (previewColumns(targetDocs, targetProjected, overwriteEdited ? "force" : "pending")) return;
       const queued = enqueueIncrementalExtract(
         targetDocs.map((d) => ({
           docId: d.doc_id,
@@ -1395,6 +1851,8 @@ export default function App() {
     },
     [
       activePendingSyncInfo,
+      previewColumns,
+      imports.checked,
       activeTemplate,
       activeSchema,
       rawActiveSchema,
@@ -1416,14 +1874,14 @@ export default function App() {
         setLocalModalOpen(true);
         return;
       }
-      if (!ensureLlmConfigured()) return;
-
       const projectedField = activeSchema.find((f) => f.key === fieldKey);
       const rawField = rawActiveSchema.find((f) => f.key === fieldKey);
       if (!projectedField || !rawField) return;
 
       const extractableDocs = templateDocs.filter(
         (d) =>
+          (!imports.checked.size || imports.checked.has(d.doc_id)) &&
+          !d.active_job_id &&
           d.pages.length > 0 &&
           !d.doc_id.startsWith("local_") &&
           d.status !== "parsing" &&
@@ -1435,10 +1893,12 @@ export default function App() {
         targetDocs = extractableDocs.filter((d) => {
           const existing = d.fields[fieldKey];
           if (!existing) return true;
-          return isFieldStale(existing, rawField) && !existing.edited;
+          if (isProtected(existing)) return false;
+          if (existing.state === "pending") return true;
+          return isFieldStale(existing, rawField) && !isProtected(existing);
         });
       } else if (mode === "skip_edited") {
-        targetDocs = extractableDocs.filter((d) => !d.fields[fieldKey]?.edited);
+        targetDocs = extractableDocs.filter((d) => !isProtected(d.fields[fieldKey]));
       } else {
         targetDocs = extractableDocs;
       }
@@ -1454,6 +1914,14 @@ export default function App() {
         return;
       }
 
+      if (
+        previewColumns(
+          targetDocs,
+          [projectedField],
+          mode === "force" ? "force" : mode === "skip_edited" ? "refresh" : "pending",
+        )
+      )
+        return;
       const queued = enqueueIncrementalExtract(
         targetDocs.map((d) => ({
           docId: d.doc_id,
@@ -1472,6 +1940,8 @@ export default function App() {
       activeSchema,
       rawActiveSchema,
       templateDocs,
+      imports.checked,
+      previewColumns,
       ensureLlmConfigured,
       enqueueIncrementalExtract,
       llmConfig,
@@ -1516,36 +1986,71 @@ export default function App() {
   // 校对操作
   const handleConfirmField = useCallback(
     (docId: string, fieldKey: string) => {
-      confirmField(docId, fieldKey);
+      if (isV2(docsRef.current.find((d) => d.doc_id === docId))) {
+        if (!session.change(docId, { type: "confirm", row_id: null, key: fieldKey })) return;
+      } else confirmField(docId, fieldKey);
       showToast(t("toast.confirmed"));
     },
-    [confirmField, showToast, t],
+    [confirmField, showToast, t, docsRef, session.change],
   );
 
   const handleRestoreField = useCallback(
     (docId: string, fieldKey: string) => {
-      restoreField(docId, fieldKey);
+      if (isV2(docsRef.current.find((d) => d.doc_id === docId))) {
+        if (!session.change(docId, { type: "restore", row_id: null, key: fieldKey })) return;
+      } else restoreField(docId, fieldKey);
       showToast(t("toast.restored"));
     },
-    [restoreField, showToast, t],
+    [restoreField, showToast, t, docsRef, session.change],
   );
 
+  const verify = useCallback(
+    (d: DocState, verified: boolean) => {
+      d = docsRef.current.find((item) => item.doc_id === d.doc_id) ?? d;
+      if (!isV2(d)) {
+        setVerified(d.doc_id, verified);
+        return true;
+      }
+      if (verified && (!hasResult(d) || blockers(d).length)) {
+        showToast(
+          lang === "zh"
+            ? "请先完成提取，解决结构冲突和遗漏范围。"
+            : "Resolve conflicts and missing ranges before approval.",
+        );
+        return false;
+      }
+      const count = reviewCount(d);
+      if (
+        verified &&
+        count &&
+        !window.confirm(
+          lang === "zh"
+            ? "确认已检查这 " + count + " 项，并将文档标为已核对？确认仅适用于当前值和依据。"
+            : "Confirm " +
+                enCount(count, "review item") +
+                " and approve this document? Confirmation applies only to the current values and sources.",
+        )
+      )
+        return false;
+      return session.change(d.doc_id, { type: "verify", verified, acceptReviews: true });
+    },
+    [setVerified, showToast, lang, session.change],
+  );
   const handleToggleVerified = useCallback(() => {
     if (!active) return;
     const nextVal = !active.verified;
-    setVerified(active.doc_id, nextVal);
+    if (!verify(active, nextVal)) return;
     showToast(nextVal ? t("toast.verified", { name: active.filename }) : t("toast.unverified"));
-  }, [active, setVerified, showToast, t]);
+  }, [active, verify, showToast, t]);
 
   const handleApproveAndNext = useCallback(() => {
     if (!active) return;
-    setVerified(active.doc_id, true);
+    if (!verify(active, true)) return;
     const sameIdx = templateDocs.findIndex((d) => d.doc_id === active.doc_id);
     const nextInSameTpl =
       templateDocs.find((d, i) => i > sameIdx && !d.verified) ??
       templateDocs.find((d) => d.doc_id !== active.doc_id && !d.verified);
-    const nextUnverified =
-      nextInSameTpl ?? docs.find((d) => d.doc_id !== active.doc_id && !d.verified);
+    const nextUnverified = nextInSameTpl ?? docs.find((d) => d.doc_id !== active.doc_id && !d.verified);
 
     if (nextUnverified) {
       const nextTplId = resolveDocTemplateId(nextUnverified);
@@ -1562,19 +2067,41 @@ export default function App() {
     } else {
       showToast(t("toast.allVerified"));
     }
-  }, [active, setVerified, templateDocs, docs, resolveDocTemplateId, activeTemplateId, getSchemaForTemplate, setActiveId, issueFocus, showToast, t]);
+  }, [
+    active,
+    verify,
+    templateDocs,
+    docs,
+    resolveDocTemplateId,
+    activeTemplateId,
+    getSchemaForTemplate,
+    setActiveId,
+    issueFocus,
+    showToast,
+    t,
+  ]);
 
   const handleJumpNextWarning = useCallback(() => {
     if (!active) return;
-    const warnKeys = activeSchema
-      .map((s) => s.key)
-      .filter((k) => isFieldNeedsReview(active.fields[k]));
+    if (isV2(active)) {
+      const next = nextReview(docsRef.current.filter(isV2), {
+        doc_id: active.doc_id,
+        key: activeFieldKey ?? "",
+        row_id: focusRequest?.docId === active.doc_id ? focusRequest.row_id : null,
+      });
+      if (next) handleSelectDocCell(next.doc_id, next.key, next.row_id);
+      else showToast(lang === "zh" ? "没有待复核的单元格" : "No cells need review");
+      return;
+    }
+    const warnKeys = activeSchema.map((s) => s.key).filter((k) => isFieldNeedsReview(active.fields[k]));
     if (warnKeys.length > 0) {
       const curIdx = activeFieldKey ? warnKeys.indexOf(activeFieldKey) : -1;
       const nextKey = warnKeys[(curIdx + 1) % warnKeys.length];
       issueFocus(active.doc_id, nextKey, 0, false);
       requestAnimationFrame(() => {
-        const inp = document.querySelector<HTMLInputElement>(`.field-card[data-key="${CSS.escape(nextKey)}"] input`);
+        const inp = document.querySelector<HTMLInputElement>(
+          `.field-card[data-key="${CSS.escape(nextKey)}"] input`,
+        );
         inp?.focus();
       });
       return;
@@ -1605,13 +2132,36 @@ export default function App() {
     } else {
       showToast(t("toast.allCleared"));
     }
-  }, [active, activeSchema, activeFieldKey, issueFocus, templateDocs, docs, resolveDocTemplateId, activeTemplateId, getSchemaForTemplate, setActiveId, showToast, t]);
+  }, [
+    active,
+    activeSchema,
+    activeFieldKey,
+    issueFocus,
+    templateDocs,
+    docs,
+    resolveDocTemplateId,
+    activeTemplateId,
+    getSchemaForTemplate,
+    setActiveId,
+    showToast,
+    t,
+    lang,
+    focusRequest,
+    handleSelectDocCell,
+  ]);
 
   const handleUpdateField = useCallback(
     (docId: string, fieldKey: string, rawText: string, type: FieldType) => {
-      updateFieldValue(docId, fieldKey, rawText, type);
+      if (isV2(docsRef.current.find((d) => d.doc_id === docId))) {
+        session.change(docId, {
+          type: "edit",
+          key: fieldKey,
+          row_id: null,
+          value: parseFieldInput(rawText, type),
+        });
+      } else updateFieldValue(docId, fieldKey, rawText, type);
     },
-    [updateFieldValue],
+    [updateFieldValue, docsRef, session.change],
   );
 
   // 分割线拖拽事件
@@ -1678,12 +2228,26 @@ export default function App() {
         if (e.key === "Escape") setQueueOpen(false);
         return;
       }
+      if (tool.session) return;
+      if (
+        (e.metaKey || e.ctrlKey) &&
+        e.key.toLowerCase() === "z" &&
+        !e.shiftKey &&
+        isV2(active) &&
+        active.undoEntry &&
+        !document.activeElement?.closest("input,select,textarea,[contenteditable=true]")
+      ) {
+        e.preventDefault();
+        session.undo(active.doc_id);
+        return;
+      }
       if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
         if (document.activeElement?.closest(".field-tune-box")) return;
         e.preventDefault();
         handleApproveAndNext();
         return;
       }
+      if (isV2(active) && active.structure !== "single") return;
       if (viewMode === "form" && active && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
         const tag = document.activeElement?.tagName;
         if (tag === "SELECT" || tag === "TEXTAREA") return;
@@ -1694,9 +2258,7 @@ export default function App() {
         const keys = visible.map((s) => s.key);
         const idx = activeFieldKey ? keys.indexOf(activeFieldKey) : -1;
         const nextIdx =
-          e.key === "ArrowDown"
-            ? (idx + 1) % keys.length
-            : (idx - 1 + keys.length) % keys.length;
+          e.key === "ArrowDown" ? (idx + 1) % keys.length : (idx - 1 + keys.length) % keys.length;
         const nextKey = keys[nextIdx];
         e.preventDefault();
         issueFocus(active.doc_id, nextKey, 0, false);
@@ -1711,64 +2273,73 @@ export default function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [compact, queueOpen, handleApproveAndNext, viewMode, active, filterWarningsOnly, activeSchema, activeFieldKey, issueFocus]);
+  }, [
+    compact,
+    queueOpen,
+    tool.session,
+    session.undo,
+    handleApproveAndNext,
+    viewMode,
+    active,
+    filterWarningsOnly,
+    activeSchema,
+    activeFieldKey,
+    issueFocus,
+  ]);
 
-  // 整个窗口接收拖拽上传
-  useEffect(() => {
-    let depth = 0;
-    const enter = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
-      e.preventDefault();
-      depth += 1;
-      setDraggingFiles(true);
-    };
-    const over = (e: DragEvent) => {
-      if (hasFiles(e)) e.preventDefault();
-    };
-    const leave = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
-      depth = Math.max(0, depth - 1);
-      if (depth === 0) setDraggingFiles(false);
-    };
-    const drop = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
-      e.preventDefault();
-      depth = 0;
-      setDraggingFiles(false);
-      if (e.dataTransfer?.files.length) handleAddFiles(e.dataTransfer.files);
-    };
-    window.addEventListener("dragenter", enter);
-    window.addEventListener("dragover", over);
-    window.addEventListener("dragleave", leave);
-    window.addEventListener("drop", drop);
-    return () => {
-      window.removeEventListener("dragenter", enter);
-      window.removeEventListener("dragover", over);
-      window.removeEventListener("dragleave", leave);
-      window.removeEventListener("drop", drop);
-    };
-  }, [handleAddFiles]);
+  const receiveFiles = useEffectEvent((files: File[]) => {
+    if (files.length) handleAddFiles(files);
+    else
+      showToast(
+        lang === "zh"
+          ? "浏览器未提供文件，请使用「导入文档」选择原件。"
+          : "The browser supplied no files. Select the originals with Import documents.",
+      );
+  });
+  useEffect(() => bindFileDrop(window, receiveFiles, setDraggingFiles), []);
 
   return (
     <div className="app-shell">
-      <TopBar
-        templates={templates}
-        activeTemplateId={activeTemplate?.id ?? activeTemplateId}
-        activeFieldCount={activeSchema.length}
-        isSchemaCustomized={isSchemaCustomized}
-        templateLoading={templateLoading}
-        templateError={templateError}
-        llmConfig={llmConfig}
-        llmConfigured={llmConfigured}
-        canExport={templateDocs.length > 0 && activeSchema.length > 0}
-        onSelectTemplate={handleSelectTemplate}
-        onRetryTemplates={loadTemplates}
-        onOpenModelModal={() => setModelModalOpen(true)}
-        onOpenSchemaModal={() => setSchemaModalOpen(true)}
-        onOpenExportModal={() => setExportModalOpen(true)}
-        onOpenLocalModal={() => setLocalModalOpen(true)}
-      />
-      <input type="file" accept=".pdf,application/pdf" multiple hidden ref={fileInput}
+      <div className="workspace-head">
+        <TopBar
+          templates={templates}
+          activeTemplateId={activeTemplate?.id ?? activeTemplateId}
+          activeFieldCount={activeSchema.length + (activeTemplate?.row_schema?.length ?? 0)}
+          isSchemaCustomized={isSchemaCustomized}
+          templateLoading={templateLoading}
+          templateError={templateError}
+          llmConfig={llmConfig}
+          llmConfigured={llmConfigured}
+          canExport={templateDocs.some(canExport)}
+          onSelectTemplate={handleSelectTemplate}
+          onRetryTemplates={loadTemplates}
+          onOpenModelModal={() => (IS_DEMO_MODE ? setLocalModalOpen(true) : setModelModalOpen(true))}
+          onOpenSchemaModal={() => setSchemaModalOpen(true)}
+          onOpenExportModal={() => setExportModalOpen(true)}
+          onOpenLocalModal={() => setLocalModalOpen(true)}
+        />
+        <RecoveryNotice session={session} docs={docs.filter(isV2)} />
+        {session.hydrated && libraryReady && (
+          <RequestRecovery
+            configRevision={modelAccess.revision}
+            docs={docs}
+            session={session}
+            rule={findRule}
+            refresh={batch.refreshHistory}
+          />
+        )}
+      </div>
+      <input
+        type="file"
+        accept={
+          imports.enabled
+            ? imageAccept +
+              (session.caps?.formats.some((f) => ["heif", "heic"].includes(f)) ? ",.heif,.heic" : "")
+            : ".pdf,application/pdf"
+        }
+        multiple
+        hidden
+        ref={fileInput}
         onChange={(e) => {
           if (e.target.files?.length) {
             handleAddFiles(e.target.files);
@@ -1779,21 +2350,33 @@ export default function App() {
       />
       <main className="workspace">
         {compact && queueOpen && (
-          <button className="queue-backdrop" aria-label={t("side.collapse")} onClick={() => setQueueOpen(false)} />
+          <button
+            className="queue-backdrop"
+            aria-label={t("side.collapse")}
+            onClick={() => setQueueOpen(false)}
+          />
         )}
         <Sidebar
+          imports={imports}
           docs={docs}
           activeId={activeId}
           templates={templates}
           activeTemplateId={activeTemplateId}
           filterTemplateId={sidebarFilter}
           collapsed={sidebarHidden}
-          canExtract={activeSchema.length > 0}
+          batch={batch}
+          canExtract={hasDefinition(activeTemplate)}
           extractProgress={extractProgress}
-          onToggle={() => compact ? setQueueOpen(false) : setCollapsed(true)}
-          onSelect={(id) => { handleSelectSidebarDoc(id); setQueueOpen(false); }}
+          onToggle={() => (compact ? setQueueOpen(false) : setCollapsed(true))}
+          onSelect={(id) => {
+            handleSelectSidebarDoc(id);
+            setQueueOpen(false);
+          }}
           onChangeFilter={handleChangeSidebarFilter}
-          onSelectDemoTemplate={handleSelectTemplate}
+          onSelectDemoTemplate={(id) => {
+            handleSelectTemplate(id);
+            setQueueOpen(false);
+          }}
           onChangeDocTemplate={handleChangeDocTemplate}
           onImport={openImport}
           onRemove={handleRemoveDoc}
@@ -1809,11 +2392,13 @@ export default function App() {
           style={{ ["--right-pane-ratio" as string]: `${splitRatio}%` }}
         >
           <PdfPane
-            doc={active}
+            tool={tool}
+            jobs={jobs}
+            doc={active && tool.session?.preview ? attachResult(active, tool.session.preview) : active}
             schema={activeSchema}
             sidebarCollapsed={sidebarHidden}
             onImport={openImport}
-            onExpandSidebar={() => compact ? setQueueOpen(true) : setCollapsed(false)}
+            onExpandSidebar={() => (compact ? setQueueOpen(true) : setCollapsed(false))}
             activeFieldKey={activeFieldKey}
             focusRequest={focusRequest}
             onSelectField={handleSelectFieldFromPdf}
@@ -1838,49 +2423,184 @@ export default function App() {
             onKeyDown={handleResizerKeyDown}
           />
 
-          <DataPane
-            docs={templateDocs}
-            activeDoc={active}
-            schema={activeSchema}
-            rawSchema={rawActiveSchema}
-            templateName={activeTemplateName}
-            viewMode={viewMode}
-            filterWarningsOnly={filterWarningsOnly}
-            activeFieldKey={activeFieldKey}
-            canExtract={activeSchema.length > 0}
-            extractProgress={extractProgress}
-            extractingFieldKeys={active ? (extractingFields[active.doc_id] ?? EMPTY_EXTRACTING_KEYS) : EMPTY_EXTRACTING_KEYS}
-            extractingFieldsByDoc={extractingFields}
-            pendingSyncBanner={activePendingSyncInfo?.banner ?? null}
-            failedIncremental={failedIncremental}
-            onOpenSchema={() => setSchemaModalOpen(true)}
-            onChangeView={setViewMode}
-            onToggleFilterWarnings={() => setFilterWarningsOnly((v) => !v)}
-            onJumpNextWarning={handleJumpNextWarning}
-            onSelectField={handleSelectFieldFromForm}
-            onSelectDocCell={handleSelectDocCell}
-            onUpdateField={handleUpdateField}
-            onConfirmField={handleConfirmField}
-            onRestoreField={handleRestoreField}
-            onExtractDoc={handleExtractDoc}
-            onExtractFields={handleExtractFields}
-            onTuneFieldAndReextract={handleTuneFieldAndReextract}
-            onExtractColumn={handleExtractColumn}
-            onBatchSyncSchema={handleBatchSyncSchema}
-            onDismissPendingSync={handleDismissPendingSync}
-            onRetryFailedIncremental={handleRetryFailedIncremental}
-            onDismissFailedIncremental={dismissFailedIncremental}
-            onCancelExtract={cancelExtract}
-            onRetryDoc={handleRetryDoc}
-            onToggleVerified={handleToggleVerified}
-            onApproveAndNext={handleApproveAndNext}
-            isGridExpanded={collapsed}
-            onToggleExpandGrid={handleToggleExpandGrid}
-          />
+          {isV2(active) && tool.session ? (
+            <RegionEditor
+              onDesign={
+                modelAccess.enabled
+                  ? (p) => {
+                      setSampleArea(p);
+                      setSchemaModalOpen(true);
+                    }
+                  : undefined
+              }
+              doc={active}
+              tool={tool}
+              jobs={jobs}
+              onCommit={commitSelection}
+              session={session}
+              focus={focusRequest}
+              onSelect={handleSelectDocCell}
+              onImport={importTable}
+            />
+          ) : isV2(active) && !active.template_snapshot ? (
+            <aside className="data-pane unbound-panel">
+              <div className="pane-header">
+                <span className="pane-title">{lang === "zh" ? "字段校对" : "Review fields"}</span>
+              </div>
+              <div className="unbound-body">
+                <h2>{lang === "zh" ? "框出要提取的内容" : "Select what to extract"}</h2>
+                <p>
+                  {tool.ready
+                    ? lang === "zh"
+                      ? "在原文上框选文字，可直接填入字段。"
+                      : "Draw a box over text to fill a field."
+                    : active.active_job_id
+                      ? lang === "zh"
+                        ? "本地识别中，原文可用后即可框选。"
+                        : "Reading locally. Select text when it is ready."
+                      : lang === "zh"
+                        ? "可从原文工具栏识别文字，或选择已有模板。"
+                        : "Read text from the toolbar or choose a template."}
+                </p>
+                {tool.ready && (
+                  <button className="btn btn-primary begin-pick" onClick={() => tool.open()}>
+                    {lang === "zh" ? "开始框选" : "Select area"}
+                  </button>
+                )}
+                <select
+                  className="select-control"
+                  aria-label={lang === "zh" ? "为此文档选择模板" : "Choose a template for this document"}
+                  value=""
+                  onChange={(e) => handleChangeDocTemplate(active.doc_id, e.target.value)}
+                >
+                  <option value="" disabled>
+                    {lang === "zh" ? "选择已有模板" : "Select a template"}
+                  </option>
+                  {templates.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {lang === "zh" ? t.name : t.name_en}
+                    </option>
+                  ))}
+                </select>
+                <button className="btn btn-sm" onClick={() => setSchemaModalOpen(true)}>
+                  {lang === "zh" ? "模板与字段" : "Templates and fields"}
+                </button>
+              </div>
+            </aside>
+          ) : isV2(active) && active.structure !== "single" ? (
+            <RecordTable
+              onTune={
+                !IS_DEMO_MODE && modelAccess.enabled
+                  ? (target, desc) => {
+                      applyTemplate(changedRule(active, target, desc, lang));
+                      setExtraction({ docId: active.doc_id, targets: [target], method: "smart" });
+                    }
+                  : undefined
+              }
+              onSync={
+                canApply
+                  ? (keys) =>
+                      batch.open(
+                        currentRule(active),
+                        null,
+                        undefined,
+                        false,
+                        active.template_snapshot?.default_method,
+                        keys,
+                      )
+                  : undefined
+              }
+              onApply={applyOthers}
+              doc={active}
+              docs={templateDocs.filter(isV2)}
+              change={session.change}
+              onUndo={session.undo}
+              onReview={handleJumpNextWarning}
+              onRedraw={tool.ready ? () => tool.open() : undefined}
+              onExtract={
+                !IS_DEMO_MODE &&
+                session.caps?.features.tables &&
+                (active.template_snapshot?.default_method === "fixed" || modelAccess.enabled)
+                  ? (targets) => setExtraction({ docId: active.doc_id, targets })
+                  : undefined
+              }
+              onVerify={handleToggleVerified}
+              onNext={handleApproveAndNext}
+              onExport={() => setExportModalOpen(true)}
+              focus={focusRequest}
+              onPick={tool.ready ? tool.open : undefined}
+              onSelect={handleSelectDocCell}
+            />
+          ) : (
+            <DataPane
+              onApply={applyOthers}
+              onPick={tool.ready ? (key) => tool.open({ key, row_id: null }) : undefined}
+              onUndo={isV2(active) && active.undoEntry ? () => session.undo(active.doc_id) : undefined}
+              docs={templateDocs}
+              activeDoc={active}
+              schema={activeSchema}
+              rawSchema={rawActiveSchema}
+              templateName={activeTemplateName}
+              viewMode={viewMode}
+              filterWarningsOnly={filterWarningsOnly}
+              activeFieldKey={activeFieldKey}
+              canExtract={activeSchema.length > 0}
+              extractProgress={extractProgress}
+              extractingFieldKeys={
+                active ? (extractingFields[active.doc_id] ?? EMPTY_EXTRACTING_KEYS) : EMPTY_EXTRACTING_KEYS
+              }
+              extractingFieldsByDoc={extractingFields}
+              pendingSyncBanner={activePendingSyncInfo?.banner ?? null}
+              failedIncremental={failedIncremental}
+              onOpenSchema={() => setSchemaModalOpen(true)}
+              onChangeView={setViewMode}
+              onToggleFilterWarnings={() => setFilterWarningsOnly((v) => !v)}
+              onJumpNextWarning={handleJumpNextWarning}
+              onSelectField={handleSelectFieldFromForm}
+              onSelectDocCell={handleSelectDocCell}
+              onUpdateField={handleUpdateField}
+              onConfirmField={handleConfirmField}
+              onRestoreField={handleRestoreField}
+              onExtractDoc={handleExtractDoc}
+              onExtractFields={handleExtractFields}
+              onTuneFieldAndReextract={handleTuneFieldAndReextract}
+              onExtractColumn={handleExtractColumn}
+              onBatchSyncSchema={handleBatchSyncSchema}
+              onDismissPendingSync={handleDismissPendingSync}
+              onRetryFailedIncremental={handleRetryFailedIncremental}
+              onDismissFailedIncremental={dismissFailedIncremental}
+              onCancelExtract={cancelExtract}
+              onRetryDoc={handleRetryDoc}
+              onToggleVerified={handleToggleVerified}
+              onApproveAndNext={handleApproveAndNext}
+              isGridExpanded={collapsed}
+              onToggleExpandGrid={handleToggleExpandGrid}
+            />
+          )}
         </div>
-        {draggingFiles && <div className="drop-overlay">{t("drop.hint")}</div>}
+        {draggingFiles && (
+          <div className="drop-overlay">
+            {imports.enabled
+              ? lang === "zh"
+                ? "松开鼠标，导入文档"
+                : "Drop to import documents"
+              : t("drop.hint")}
+          </div>
+        )}
       </main>
       <SchemaModal
+        v2={v2}
+        onApplyTemplate={applyTemplate}
+        modelAccess={modelAccess}
+        session={session}
+        area={sampleArea}
+        onPreview={(docId, preset) => {
+          tool.close();
+          setSchemaModalOpen(false);
+          setSampleArea(undefined);
+          setActiveId(docId);
+          setExtraction({ docId, preset });
+        }}
         open={schemaModalOpen}
         templates={templates}
         activeTemplateId={activeTemplate?.id ?? activeTemplateId}
@@ -1890,7 +2610,10 @@ export default function App() {
         llmConfig={llmConfig}
         onEnsureLlmConfigured={ensureLlmConfigured}
         onOpenLocalModal={() => setLocalModalOpen(true)}
-        onClose={() => setSchemaModalOpen(false)}
+        onClose={() => {
+          setSchemaModalOpen(false);
+          setSampleArea(undefined);
+        }}
         onApply={handleApplySchemas}
         onResetDefault={handleResetSchema}
         onCreateCustomTemplate={handleCreateCustomTemplate}
@@ -1898,26 +2621,70 @@ export default function App() {
         onDeleteCustomTemplate={handleDeleteCustomTemplate}
         onNotify={showToast}
       />
+      {!IS_DEMO_MODE && extraction && isV2(extractionDoc) && (
+        <ExtractionDialog
+          model={modelAccess}
+          session={session}
+          doc={extractionDoc}
+          dest={extraction}
+          onClose={() => setExtraction(undefined)}
+          accept={async (trial, options, signal) => {
+            const live = docsRef.current.find((d) => d.doc_id === trial.base.doc_id);
+            if (!isV2(live) || live.result_revision !== extractionDoc.result_revision)
+              throw new Error("REVISION_CONFLICT");
+            const { next, undo, written, protectedCount } = mergeCandidate(
+              live,
+              trial.base,
+              trial.candidate,
+              options,
+            );
+            await session.commitAtomic(live, next, {
+              undo,
+              job: { ...trial.job, status: "applied" },
+              signal,
+            });
+            if (activeId === live.doc_id && next.binding.template_id)
+              setActiveTemplateId(next.binding.template_id);
+            showToast(
+              lang === "zh"
+                ? "已写入 " + written + " 格，保留 " + protectedCount + " 个受保护值"
+                : "Updated " + written + " cells, kept " + protectedCount + " protected cells",
+            );
+          }}
+        />
+      )}
+      <BatchDialog batch={batch} />
+      <MergeDialog imports={imports} />
       <ModelModal
+        onOCR={jobs.external ? () => jobs.showRemote() : undefined}
         open={modelModalOpen}
         store={llmStore}
         onClose={() => setModelModalOpen(false)}
         onSaveProfile={handleSaveModelProfile}
         onSwitchActive={handleSwitchModelProvider}
       />
-      <ExportModal
-        open={exportModalOpen}
-        docs={templateDocs}
-        schema={activeSchema}
-        onClose={() => setExportModalOpen(false)}
-        onOpenLocalGuide={() => setLocalModalOpen(true)}
-        onNotify={showToast}
-      />
-      <LocalRunModal
-        open={localModalOpen}
-        onClose={() => setLocalModalOpen(false)}
-        onNotify={showToast}
-      />
+      <OcrDialog jobs={jobs} doc={active} tool={tool} />
+      {exportModalOpen && templateDocs.some(isV2) ? (
+        <ResultExportModal
+          maxRows={session.caps?.limits.max_export_rows}
+          docs={templateDocs.filter(isV2)}
+          checked={[...imports.checked]}
+          onClose={() => setExportModalOpen(false)}
+          onNotify={showToast}
+          offline={!session.caps?.features.export_v2}
+          onLocal={() => setLocalModalOpen(true)}
+        />
+      ) : (
+        <ExportModal
+          open={exportModalOpen}
+          docs={templateDocs}
+          schema={activeSchema}
+          onClose={() => setExportModalOpen(false)}
+          onOpenLocalGuide={() => setLocalModalOpen(true)}
+          onNotify={showToast}
+        />
+      )}
+      <LocalRunModal open={localModalOpen} onClose={() => setLocalModalOpen(false)} onNotify={showToast} />
       <div
         ref={toastRef}
         className={`toast${toastOpen ? " show" : ""}`}

@@ -1,0 +1,19 @@
+{
+  "template":{
+    "name":"订单商品","name_en":"Order items","structure":"master_detail",
+    "schema":[
+      {"key":"order_no","label":"订单号","type":"String","desc":"保留前导零","required":true},
+      {"key":"total","label":"合计","type":"Number","desc":"订单含税合计"}
+    ],
+    "row_schema":[
+      {"key":"item","label":"商品","type":"String","desc":"每行商品名称"},
+      {"key":"qty","label":"数量","type":"Number","desc":"本行数量"},
+      {"key":"amount","label":"小计","type":"Number","desc":"本行小计"}
+    ],
+    "row_key":[],"default_method":"smart","regions":[],
+    "checks":[{"kind":"sum","row_field":"amount","document_field":"total","tolerance":"0.01"}]
+  },
+  "ids":["C1"],"fields":["0007",687],
+  "rows":[["无线鼠标",2,198],["机械键盘",1,399],["鼠标垫",3,90]],
+  "expected_total":687
+}

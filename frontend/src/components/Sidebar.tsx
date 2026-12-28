@@ -1,5 +1,8 @@
+import { canExtract as readyToExtract, isV2, reviewCount } from "../resultReducer";
+import { BatchAction } from "./BatchDialog";
+import type { BatchTool } from "../useApplyBatch";
+import { ImportMode, type Imports } from "./ImportTools";
 import { Icon } from "./Icon";
-import { useState } from "react";
 import { IS_DEMO_MODE } from "../config";
 import { countNeedsReview } from "../fieldUtils";
 import { useI18n } from "../i18n";
@@ -7,6 +10,8 @@ import type { DocState, TemplatePreset } from "../types";
 import type { ExtractProgress } from "../useDocuments";
 
 interface Props {
+  imports?: Imports;
+  batch?: BatchTool;
   docs: DocState[];
   activeId: string | null;
   templates: TemplatePreset[];
@@ -29,6 +34,7 @@ interface Props {
 }
 
 export function Sidebar({
+  imports,
   docs,
   activeId,
   templates,
@@ -36,6 +42,7 @@ export function Sidebar({
   filterTemplateId,
   collapsed,
   canExtract,
+  batch,
   extractProgress,
   onToggle,
   onSelect,
@@ -50,7 +57,7 @@ export function Sidebar({
   onOpenLocalModal,
 }: Props) {
   const { lang, t, err, warn } = useI18n();
-  const [overListDrop, setOverListDrop] = useState(false);
+  const zh = lang === "zh";
 
   const builtinTemplates = templates.filter((tpl) => tpl.builtin !== false);
   const customTemplates = templates.filter((tpl) => tpl.builtin === false);
@@ -61,7 +68,9 @@ export function Sidebar({
     const tid =
       d.template_id && templates.some((tpl) => tpl.id === d.template_id)
         ? d.template_id
-        : activeTemplateId;
+        : isV2(d)
+          ? ""
+          : activeTemplateId;
     if (tid) countByTpl[tid] = (countByTpl[tid] ?? 0) + 1;
   }
 
@@ -72,7 +81,9 @@ export function Sidebar({
           const tid =
             d.template_id && templates.some((tpl) => tpl.id === d.template_id)
               ? d.template_id
-              : activeTemplateId;
+              : isV2(d)
+                ? ""
+                : activeTemplateId;
           return tid === filterTemplateId;
         });
   const activeFilterTpl = templates.find((tpl) => tpl.id === filterTemplateId);
@@ -83,20 +94,28 @@ export function Sidebar({
     : "";
 
   const parsing = docs.filter((d) => d.status === "parsing").length;
-  const extractable = docs.filter(
-    (d) => d.pages.length > 0 && !d.doc_id.startsWith("local_") && d.status !== "parsing" && d.status !== "extracting",
-  ).length;
+  const extractable = docs.filter((d) => readyToExtract(d) && !d.doc_id.startsWith("local_")).length;
   const verifiedCount = docs.filter((d) => d.verified).length;
   const progressPct = docs.length > 0 ? Math.round((verifiedCount / docs.length) * 100) : 0;
 
   return (
-    <aside className={`sidebar${collapsed ? " collapsed" : ""}`} aria-label={t("side.aria")} aria-hidden={collapsed} inert={collapsed}>
+    <aside
+      className={`sidebar${collapsed ? " collapsed" : ""}`}
+      aria-label={t("side.aria")}
+      aria-hidden={collapsed}
+      inert={collapsed}
+    >
       <div className="pane-header">
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
           <span className="pane-title">{t("side.title")}</span>
           <span className="pill pill-info">{t("side.count", { n: docs.length })}</span>
         </div>
-        <button className="icon-btn" onClick={onToggle} title={t("side.collapse")} aria-label={t("side.collapse")}>
+        <button
+          className="icon-btn"
+          onClick={onToggle}
+          title={t("side.collapse")}
+          aria-label={t("side.collapse")}
+        >
           <Icon name="sidebar" size={18} />
         </button>
       </div>
@@ -141,77 +160,132 @@ export function Sidebar({
             </button>
           </div>
         )}
-        <button
-          className="drop-btn"
-          style={overListDrop ? { background: "var(--accent-soft)", borderColor: "var(--accent)" } : undefined}
-          onClick={onImport}
-          onDragOver={() => setOverListDrop(true)}
-          onDragLeave={() => setOverListDrop(false)}
-          onDrop={() => setOverListDrop(false)}
-        >
-          <Icon name="add" /> {t("side.import")}
-        </button>
-
-        {extractProgress.active ? (
-          <div className="extract-progress-row" role="status">
-            <span className="extract-progress-text">
-              <span className="spinner" aria-hidden />
-              {t(
-                extractProgress.mode === "incremental"
-                  ? "side.incrementalProgress"
-                  : "side.extractProgress",
-                { done: extractProgress.done, total: extractProgress.total },
-              )}
-            </span>
-            <button className="btn btn-sm btn-cancel" onClick={onCancelExtract}>
-              {t("side.extractCancel")}
+        {!IS_DEMO_MODE && (
+          <>
+            <button className="drop-btn" onClick={onImport}>
+              <Icon name="add" />{" "}
+              {imports?.enabled ? (zh ? "导入文档" : "Import documents") : t("side.import")}
             </button>
-          </div>
-        ) : (
-          <button
-            className="btn btn-sm"
-            style={{ justifyContent: "center" }}
-            disabled={!canExtract || extractable === 0}
-            onClick={onExtractAll}
-          >
-            <Icon name="extract" /> {t("side.extractAll")}
-          </button>
-        )}
 
-        {parsing > 0 && (
-          <div className="upload-progress" role="status">
-            {t("side.uploading", { done: docs.length - parsing, total: docs.length })}
-          </div>
+            {imports?.enabled && !docs.length && (
+              <details className="first-import-options">
+                <summary>{zh ? "导入选项" : "Import options"}</summary>
+                <ImportMode imports={imports} />
+              </details>
+            )}
+            {imports?.enabled && docs.length > 0 && (
+              <div className="import-options">
+                <ImportMode imports={imports} />
+                {imports.checked.size > 0 && (
+                  <button className="btn btn-sm" onClick={() => imports.setChecked(new Set())}>
+                    {zh ? "取消勾选" : "Clear"} {imports.checked.size}
+                  </button>
+                )}
+              </div>
+            )}
+            {imports?.canMerge && (
+              <button className="btn btn-sm" onClick={imports.openMerge}>
+                <Icon name="files" />
+                {zh ? "合并为一份" : "Combine images"} ({imports.selected.length})
+              </button>
+            )}
+            {extractProgress.active ? (
+              <div className="extract-progress-row" role="status">
+                <span className="extract-progress-text">
+                  <span className="spinner" aria-hidden />
+                  {t(
+                    extractProgress.mode === "incremental"
+                      ? "side.incrementalProgress"
+                      : "side.extractProgress",
+                    { done: extractProgress.done, total: extractProgress.total },
+                  )}
+                </span>
+                <button className="btn btn-sm btn-cancel" onClick={onCancelExtract}>
+                  {t("side.extractCancel")}
+                </button>
+              </div>
+            ) : (
+              <button
+                className="btn btn-sm"
+                style={{ justifyContent: "center" }}
+                disabled={!canExtract || extractable === 0}
+                onClick={onExtractAll}
+              >
+                <Icon name="extract" />{" "}
+                {imports?.checked.size ? (zh ? "提取勾选文档" : "Extract selected") : t("side.extractAll")}
+              </button>
+            )}
+
+            {batch && <BatchAction batch={batch} />}
+            {parsing > 0 && (
+              <div className="upload-progress" role="status">
+                {t("side.uploading", { done: docs.length - parsing, total: docs.length })}
+              </div>
+            )}
+          </>
         )}
       </div>
 
       {!IS_DEMO_MODE && templates.length > 0 && (
         <label className="queue-filter">
           <Icon name="filter" size={15} />
-          <select className="select-control" aria-label={t("side.filterAria")} value={filterTemplateId}
-            onChange={(e) => onChangeFilter(e.target.value)}>
-            <option value="all">{t("side.filterAll")} ({docs.length})</option>
-            {[builtinTemplates, customTemplates].map((group, i) => group.length > 0 && (
-              <optgroup key={i} label={t(i ? "tpl.group.custom" : "tpl.group.builtin")}>
-                {group.map((tpl) => (
-                  <option key={tpl.id} value={tpl.id}>
-                    {lang === "en" ? tpl.name_en : tpl.name} ({countByTpl[tpl.id]})
-                  </option>
-                ))}
-              </optgroup>
-            ))}
+          <select
+            className="select-control"
+            aria-label={t("side.filterAria")}
+            value={filterTemplateId}
+            onChange={(e) => onChangeFilter(e.target.value)}
+          >
+            <option value="all">
+              {t("side.filterAll")} ({docs.length})
+            </option>
+            {[builtinTemplates, customTemplates].map(
+              (group, i) =>
+                group.length > 0 && (
+                  <optgroup key={i} label={t(i ? "tpl.group.custom" : "tpl.group.builtin")}>
+                    {group.map((tpl) => (
+                      <option key={tpl.id} value={tpl.id}>
+                        {lang === "en" ? tpl.name_en : tpl.name} ({countByTpl[tpl.id]})
+                      </option>
+                    ))}
+                  </optgroup>
+                ),
+            )}
           </select>
         </label>
       )}
 
       <div className="doc-list">
         {docs.length === 0 ? (
-          <div className="doc-empty"><Icon name="files" size={25} />{t("side.empty")}</div>
+          <div className="doc-empty">
+            <Icon name="files" size={25} />
+            {t("side.empty")}
+          </div>
         ) : visibleDocs.length === 0 ? (
           <div className="doc-empty">{t("side.filterEmpty", { name: activeFilterLabel })}</div>
         ) : null}
         {visibleDocs.map((d) => {
-          const warnCount = countNeedsReview(d);
+          const warnCount = isV2(d) ? reviewCount(d) : countNeedsReview(d);
+          const readState = d.active_job_id
+            ? zh
+              ? "识别中"
+              : "Reading"
+            : d.sourceStatus === "partial" || d.run_state === "partial"
+              ? zh
+                ? "部分成功"
+                : "Partial"
+              : d.sourceStatus === "failed"
+                ? d.pages.some((p) => p.status === "cancelled")
+                  ? zh
+                    ? "已取消"
+                    : "Cancelled"
+                  : zh
+                    ? "识别失败"
+                    : "Failed"
+                : d.sourceStatus === "preview_ready"
+                  ? zh
+                    ? "仅预览"
+                    : "Preview"
+                  : null;
           return (
             <div
               key={d.doc_id}
@@ -221,7 +295,17 @@ export function Sidebar({
               onClick={() => onSelect(d.doc_id)}
             >
               <div className="doc-item-top">
-                <Icon name="file" size={17} />
+                {imports?.enabled && d.kind ? (
+                  <input
+                    type="checkbox"
+                    checked={imports.checked.has(d.doc_id)}
+                    aria-label={(zh ? "勾选 " : "Select ") + d.filename}
+                    onClick={(e) => e.stopPropagation()}
+                    onChange={() => imports.toggle(d.doc_id)}
+                  />
+                ) : (
+                  <Icon name="file" size={17} />
+                )}
                 <button className="doc-name filename" title={d.filename} aria-current={d.doc_id === activeId}>
                   <span>{d.filename}</span>
                 </button>
@@ -239,14 +323,20 @@ export function Sidebar({
               </div>
               <div className="doc-meta">
                 <div className="doc-meta-left">
-                  {d.verified ? (
+                  {readState ? (
+                    <span className={"pill " + (d.active_job_id ? "pill-info" : "pill-warn")}>
+                      {readState}
+                    </span>
+                  ) : d.verified ? (
                     <span className="pill pill-ok">{t("side.verified")}</span>
                   ) : d.status === "extracted" && warnCount > 0 ? (
                     <span className="pill pill-warn">{t("side.needsReviewShort", { n: warnCount })}</span>
                   ) : (
                     <span className={`pill ${statusPill(d.status)}`}>
-                      {(d.status === "parsing" || d.status === "extracting") && <span className="spinner" aria-hidden />}
-                      {t(`status.${d.status}`)}
+                      {(d.status === "parsing" || d.status === "extracting") && (
+                        <span className="spinner" aria-hidden />
+                      )}
+                      {isV2(d) && d.status === "parsed" ? (zh ? "待提取" : "Ready") : t(`status.${d.status}`)}
                     </span>
                   )}
                   {!IS_DEMO_MODE && templates.length > 0 && (
@@ -255,7 +345,9 @@ export function Sidebar({
                       value={
                         d.template_id && templates.some((tpl) => tpl.id === d.template_id)
                           ? d.template_id
-                          : activeTemplateId
+                          : isV2(d)
+                            ? ""
+                            : activeTemplateId
                       }
                       aria-label={t("side.templateAria", { name: d.filename })}
                       title={t("side.templateTitle")}
@@ -263,6 +355,11 @@ export function Sidebar({
                       onKeyDown={(e) => e.stopPropagation()}
                       onChange={(e) => onChangeDocTemplate(d.doc_id, e.target.value)}
                     >
+                      {!d.template_id && isV2(d) && (
+                        <option disabled value="">
+                          {zh ? "未指定模板" : "No template"}
+                        </option>
+                      )}
                       {builtinTemplates.length > 0 && (
                         <optgroup label={t("tpl.group.builtin")}>
                           {builtinTemplates.map((tpl) => (
@@ -288,7 +385,7 @@ export function Sidebar({
               </div>
               {d.status === "error" && (
                 <div className="doc-error">
-                  <span>{err(d.error)}</span>
+                  <span>{d.uploadError ?? err(d.error)}</span>
                   <button
                     className="btn btn-sm"
                     onClick={(e) => {
@@ -301,11 +398,15 @@ export function Sidebar({
                   </button>
                 </div>
               )}
-              {d.warnings.map((w, i) => (
-                <div key={`${w.code}-${i}`} className="doc-warning">
-                  ⚠ {warn(w)}
-                </div>
-              ))}
+              {d.uploadError && d.status !== "error" && <div className="doc-error">{d.uploadError}</div>}
+              {d.warnings
+                .filter((w) => w.code !== "BLANK_PAGE")
+                .slice(0, 1)
+                .map((w, i) => (
+                  <div key={`${w.code}-${i}`} className="doc-warning">
+                    ⚠ {warn(w)}
+                  </div>
+                ))}
             </div>
           );
         })}
@@ -318,10 +419,20 @@ export function Sidebar({
             {verifiedCount} / {docs.length}
           </strong>
         </div>
-        <div className="progress-bar" role="progressbar" aria-label={t("side.reviewProgress")} aria-valuenow={progressPct} aria-valuemin={0} aria-valuemax={100}>
+        <div
+          className="progress-bar"
+          role="progressbar"
+          aria-label={t("side.reviewProgress")}
+          aria-valuenow={progressPct}
+          aria-valuemin={0}
+          aria-valuemax={100}
+        >
           <div className="progress-fill" style={{ width: `${progressPct}%` }} />
         </div>
-        <div className="privacy-note"><Icon name="lock" size={13} />{t("side.privacy")}</div>
+        <div className="privacy-note">
+          <Icon name="lock" size={13} />
+          {t("side.privacy")}
+        </div>
       </div>
     </aside>
   );

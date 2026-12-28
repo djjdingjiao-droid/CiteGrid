@@ -1,3 +1,4 @@
+import { assertLegacyDocs } from "./legacySession.ts";
 import type { DocState, ExportFormat, ExportRequest, Lang, SchemaField } from "./types";
 
 function buildExportRequestPayload(
@@ -5,6 +6,7 @@ function buildExportRequestPayload(
   schema: SchemaField[],
   opts: { format: ExportFormat; lang: Lang; includeCitations: boolean; verifiedOnly: boolean },
 ): ExportRequest {
+  assertLegacyDocs(docs);
   const cleanSchema = schema.map(({ key, label, type, desc }) => ({ key, label, type, desc }));
   return {
     format: opts.format,
@@ -61,6 +63,7 @@ export function exportClientSide(
   schema: SchemaField[],
   opts: { format: "csv" | "json"; lang: Lang; includeCitations: boolean; verifiedOnly: boolean },
 ): { filename: string; count: number } {
+  assertLegacyDocs(docs);
   const filtered = opts.verifiedOnly ? docs.filter((d) => d.verified) : docs;
 
   if (opts.format === "json") {

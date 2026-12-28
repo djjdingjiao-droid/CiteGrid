@@ -46,7 +46,7 @@ def _find_available_port(host: str, start_port: int, max_tries: int = 20) -> int
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
         prog="citegrid",
-        description="Start the CiteGrid local PDF extraction & visual verification workbench.",
+        description="Start the CiteGrid local document extraction and visual review workbench.",
     )
     parser.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
     parser.add_argument("--port", type=int, default=8765, help="Bind port (default: 8765)")

@@ -1,11 +1,14 @@
-import type { BBox, Block, DocState, DocStatus, ExtractedFieldPayload, FieldResult, FieldType, Lang, LLMConfig, LLMProfilesStore, LLMProviderId, SchemaField, TemplatePreset, Warning } from "./types";
+import type { BBox, Block, DocStatus, ExtractedFieldPayload, FieldResult, FieldType, Lang, LLMConfig, LLMProfilesStore, LLMProviderId, SchemaField, TemplatePreset, Warning } from "./types";
+
+import { isExtended, templateDefinition } from "./templateV2.ts";
 
 export const LLM_CONFIG_STORAGE_KEY = "citegrid_llm_config";
 export const LLM_PROFILES_STORAGE_KEY = "citegrid_llm_profiles";
 export const CUSTOM_SCHEMAS_STORAGE_KEY = "citegrid_custom_schemas";
 export const CUSTOM_TEMPLATES_STORAGE_KEY = "citegrid_custom_templates";
 export const ACTIVE_TEMPLATE_STORAGE_KEY = "citegrid_active_template";
-export const SESSION_DOCS_STORAGE_KEY = "citegrid_session_docs";
+import { SESSION_DOCS_STORAGE_KEY } from "./legacySession.ts";
+export { SESSION_DOCS_STORAGE_KEY, readLegacySessions, loadSessionSnapshot, saveSessionSnapshot } from "./legacySession.ts";
 
 export const BUILTIN_TEMPLATE_IDS = new Set<string>(["invoice", "paper", "resume"]);
 export const SCHEMA_EXPORT_FORMAT = "citegrid-schema" as const;
@@ -21,7 +24,7 @@ export const LLM_PROVIDER_IDS: readonly LLMProviderId[] = [
 ];
 
 const VALID_FIELD_TYPES = new Set<FieldType>(["String", "Number", "Date", "List"]);
-const VALID_DOC_STATUSES = new Set<DocStatus>(["parsing", "parsed", "extracting", "extracted", "error"]);
+
 
 export interface PersistedDocSnapshot {
   doc_id: string;
@@ -77,17 +80,27 @@ export function loadCustomSchemas(): Record<string, SchemaField[]> {
   }
 }
 
-/** 将用户自定义 Schema 保存到 localStorage；为空时清理键。 */
-export function saveCustomSchemas(schemas: Record<string, SchemaField[]>): void {
-  try {
-    if (Object.keys(schemas).length === 0) {
-      localStorage.removeItem(CUSTOM_SCHEMAS_STORAGE_KEY);
-      return;
+/** Do not replace an unfamiliar storage version with the fallback from a failed read. */
+function writePreferences(key:string,value:unknown|null){
+  try{
+    const existing=localStorage.getItem(key);
+    if(existing!==null && existing!==undefined){
+      let old;
+      try{old=JSON.parse(existing);}catch{throw new Error("CORRUPT_SNAPSHOT");}
+      if(old?.version!==1)throw new Error("CORRUPT_SNAPSHOT");
     }
-    localStorage.setItem(CUSTOM_SCHEMAS_STORAGE_KEY, JSON.stringify({ version: 1, schemas }));
-  } catch {
-    /* localStorage 不可用时静默忽略 */
+    const raw=value===null?null:JSON.stringify(value);
+    if(raw===null) localStorage.removeItem(key);
+    else localStorage.setItem(key,raw);
+    if((localStorage.getItem(key)??null)!==raw)throw new Error("SAVE_FAILED");
+  }catch(e){
+    if(e instanceof Error && e.message==="CORRUPT_SNAPSHOT")throw e;
+    throw new Error("SAVE_FAILED");
   }
+}
+
+export function saveCustomSchemas(schemas: Record<string, SchemaField[]>): void {
+  writePreferences(CUSTOM_SCHEMAS_STORAGE_KEY,Object.keys(schemas).length?{version:1,schemas}:null);
 }
 
 /**
@@ -217,8 +230,8 @@ export function loadCustomTemplates(): TemplatePreset[] {
 
 /** 将用户自定义模板列表持久化到 localStorage（仅存 builtin: false 项；为空时清理键）。 */
 export function saveCustomTemplates(templates: TemplatePreset[]): void {
-  try {
-    const customOnly = templates
+  if (templates.some(isExtended)) throw new Error("INCOMPATIBLE_STRUCTURE");
+  const customOnly = templates
       .filter((tpl) => tpl.builtin === false && !BUILTIN_TEMPLATE_IDS.has(tpl.id))
       .map<TemplatePreset>((tpl) => ({
         id: tpl.id,
@@ -230,17 +243,7 @@ export function saveCustomTemplates(templates: TemplatePreset[]): void {
       }))
       .filter((tpl) => tpl.name.length > 0 && tpl.schema.length > 0);
 
-    if (customOnly.length === 0) {
-      localStorage.removeItem(CUSTOM_TEMPLATES_STORAGE_KEY);
-      return;
-    }
-    localStorage.setItem(
-      CUSTOM_TEMPLATES_STORAGE_KEY,
-      JSON.stringify({ version: 1, templates: customOnly }),
-    );
-  } catch {
-    /* localStorage 不可用时静默忽略 */
-  }
+  writePreferences(CUSTOM_TEMPLATES_STORAGE_KEY,customOnly.length?{version:1,templates:customOnly}:null);
 }
 
 /** 读取上次激活的模板 ID（用于在无会话文档快照时刷新仍保持选中自定义模板）。 */
@@ -293,7 +296,7 @@ export class SchemaImportError extends Error {
 
 /** 序列化单套模板为 `.citegrid-schema.json` 导出内容与安全文件名（PRD §3.3）。 */
 export function serializeTemplateExport(
-  template: Pick<TemplatePreset, "name" | "name_en" | "schema">,
+  template: Pick<TemplatePreset, "name" | "name_en" | "schema"> & Partial<TemplatePreset>,
 ): { content: string; filename: string } {
   const name = template.name.trim() || template.name_en.trim() || "Custom Template";
   const nameEn = template.name_en.trim() || name;
@@ -328,7 +331,9 @@ export function serializeTemplateExport(
       .slice(0, 48) || "template";
 
   return {
-    content: JSON.stringify(payload, null, 2),
+    content: JSON.stringify(isExtended(template)
+      ? {format:SCHEMA_EXPORT_FORMAT,version:2,template:templateDefinition(template)}
+      : payload, null, 2),
     filename: `${safeSlug}.citegrid-schema.json`,
   };
 }
@@ -349,6 +354,16 @@ export function parseTemplateImport(
     throw new SchemaImportError("INVALID_FORMAT");
   }
   const root = parsed as Record<string, unknown>;
+  if (root.format === SCHEMA_EXPORT_FORMAT && root.version === 2) {
+    try {
+      const value = root.template as TemplatePreset;
+      if (!value.structure || !Array.isArray(value.row_schema)) throw new Error("structure");
+      return {...templateDefinition(value),id:createCustomTemplateId(existingIds),builtin:false,
+        template_revision:1,created_at:new Date().toISOString()};
+    } catch (e) {
+      throw new SchemaImportError("INVALID_FIELD",String(e));
+    }
+  }
   if (
     root.format !== SCHEMA_EXPORT_FORMAT ||
     root.version !== SCHEMA_EXPORT_VERSION ||
@@ -360,6 +375,8 @@ export function parseTemplateImport(
   }
 
   const tpl = root.template as Record<string, unknown>;
+  if ("row_schema" in tpl || "regions" in tpl || "rows" in tpl ||
+      (tpl.structure && tpl.structure !== "single")) throw new SchemaImportError("INVALID_FORMAT");
   const rawName = typeof tpl.name === "string" ? tpl.name.trim().slice(0, 60) : "";
   const rawNameEn = typeof tpl.name_en === "string" ? tpl.name_en.trim().slice(0, 80) : "";
   const name = rawName || rawNameEn;
@@ -423,91 +440,6 @@ export function parseTemplateImport(
     builtin: false,
     created_at: new Date().toISOString(),
   };
-}
-
-/** 从 localStorage 读取当前后端运行周期的轻量文档快照（不含 pages/blocks）。 */
-export function loadSessionSnapshot(): SessionDocsSnapshot | null {
-  try {
-    const raw = localStorage.getItem(SESSION_DOCS_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<SessionDocsSnapshot>;
-    if (!parsed || parsed.version !== 1 || typeof parsed.session_id !== "string" || !Array.isArray(parsed.docs)) {
-      return null;
-    }
-    const docs: PersistedDocSnapshot[] = [];
-    for (const item of parsed.docs) {
-      if (!item || typeof item !== "object") continue;
-      if (typeof item.doc_id !== "string" || !item.doc_id || item.doc_id.startsWith("local_")) continue;
-      if (typeof item.filename !== "string") continue;
-      const status = typeof item.status === "string" && VALID_DOC_STATUSES.has(item.status as DocStatus)
-        ? (item.status as DocStatus)
-        : "parsed";
-      docs.push({
-        doc_id: item.doc_id,
-        filename: item.filename,
-        template_id: typeof item.template_id === "string" && item.template_id.trim() ? item.template_id : undefined,
-        status,
-        error: typeof item.error === "string" ? item.error : undefined,
-        fields: item.fields && typeof item.fields === "object" ? item.fields : {},
-        verified: Boolean(item.verified),
-        warnings: Array.isArray(item.warnings) ? item.warnings : [],
-      });
-    }
-    return {
-      version: 1,
-      session_id: parsed.session_id,
-      active_template_id: typeof parsed.active_template_id === "string" ? parsed.active_template_id : "",
-      active_doc_id: typeof parsed.active_doc_id === "string" ? parsed.active_doc_id : null,
-      docs,
-    };
-  } catch {
-    return null;
-  }
-}
-
-/** 保存当前后端运行周期的轻量文档快照（不含 pages/blocks，仅存状态与校对字段）。 */
-export function saveSessionSnapshot(
-  sessionId: string,
-  activeTemplateId: string,
-  activeDocId: string | null,
-  docs: DocState[],
-  pendingRecovery: PersistedDocSnapshot[] = [],
-): void {
-  try {
-    const persisted = docs
-      .filter((d) => !d.doc_id.startsWith("local_") && d.status !== "parsing")
-      .map<PersistedDocSnapshot>((d) => ({
-        doc_id: d.doc_id,
-        filename: d.filename,
-        template_id: d.template_id,
-        status: d.status === "extracting"
-          ? (Object.keys(d.fields).length > 0 ? "extracted" : "parsed")
-          : d.status,
-        error: d.error,
-        fields: d.fields,
-        verified: d.verified,
-        warnings: d.warnings.filter((w) => w.code !== "NO_TEXT_LAYER"),
-      }));
-
-    persisted.push(...pendingRecovery);
-    if (persisted.length === 0) {
-      localStorage.removeItem(SESSION_DOCS_STORAGE_KEY);
-      return;
-    }
-
-    const payload: SessionDocsSnapshot = {
-      version: 1,
-      session_id: sessionId,
-      active_template_id: activeTemplateId,
-      active_doc_id: activeDocId && persisted.some((d) => d.doc_id === activeDocId)
-        ? activeDocId
-        : persisted[0].doc_id,
-      docs: persisted,
-    };
-    localStorage.setItem(SESSION_DOCS_STORAGE_KEY, JSON.stringify(payload));
-  } catch {
-    /* localStorage 不可用或空间不足时静默忽略 */
-  }
 }
 
 /** 清理已失效的会话文档快照。 */
@@ -749,7 +681,8 @@ export function loadLlmProfilesStore(): LLMProfilesStore {
             : "ollama";
         const firstConfigured = LLM_PROVIDER_IDS.find((id) => profiles[id]);
         const activeProvider = profiles[activeCandidate] ? activeCandidate : (firstConfigured ?? activeCandidate);
-        return { version: 1, active_provider: activeProvider, profiles };
+        return {version:1,active_provider:activeProvider,profiles,
+          ...(Number.isSafeInteger(parsed.config_revision) && parsed.config_revision!>0?{config_revision:parsed.config_revision}:{})};
       }
     }
   } catch {
@@ -781,14 +714,24 @@ export function loadLlmProfilesStore(): LLMProfilesStore {
 
 /** 持久化 5 槽位模型档案，并同步写入旧键 `citegrid_llm_config` 保持兼容。 */
 export function saveLlmProfilesStore(store: LLMProfilesStore): void {
+  // The shared v1 key is updated first. A failed second write must leave
+  // the previous active model usable by both client generations.
+  const active=store.profiles[store.active_provider];
+  const previous=localStorage.getItem(LLM_CONFIG_STORAGE_KEY);
+  let alias:string|undefined;
   try {
-    localStorage.setItem(LLM_PROFILES_STORAGE_KEY, JSON.stringify(store));
-    const active = store.profiles[store.active_provider];
-    if (active && isProfileConfigured(store.active_provider, active)) {
-      saveLlmConfig(active);
+    if(active && isProfileConfigured(store.active_provider,active)){
+      alias=JSON.stringify({base_url:active.base_url.trim(),model:active.model.trim(),api_key:active.api_key});
+      localStorage.setItem(LLM_CONFIG_STORAGE_KEY,alias);
+      if(localStorage.getItem(LLM_CONFIG_STORAGE_KEY)!==alias)throw new Error("SAVE_FAILED");
     }
-  } catch {
-    /* localStorage 不可用时静默忽略 */
+    writePreferences(LLM_PROFILES_STORAGE_KEY,store);
+  }catch{
+    if(alias && localStorage.getItem(LLM_CONFIG_STORAGE_KEY)===alias && alias!==previous){
+      if(previous==null) localStorage.removeItem(LLM_CONFIG_STORAGE_KEY);
+      else localStorage.setItem(LLM_CONFIG_STORAGE_KEY,previous);
+    }
+    throw new Error("SAVE_FAILED");
   }
 }
 
@@ -886,7 +829,12 @@ export function isFieldStale(
 ): boolean {
   if (!fieldResult || !rawField) return false;
   if (!fieldResult.schema_fingerprint) return false;
-  return fieldResult.schema_fingerprint !== computeFieldFingerprint(rawField);
+  const expected=computeFieldFingerprint(rawField);
+  if(fieldResult.schema_fingerprint.startsWith("[")) {
+    try { return JSON.parse(fieldResult.schema_fingerprint)[0]!==expected || !!fieldResult.issues?.includes("SCHEMA_CHANGED"); }
+    catch { return true; }
+  }
+  return fieldResult.schema_fingerprint !== expected;
 }
 
 export interface SchemaDiffResult {
@@ -945,6 +893,7 @@ export function applySchemaFieldEdits(
   const descChanged = nextDesc !== origShown.desc.trim();
 
   const updated: SchemaField = {
+    ...(origField.required!=null?{required:origField.required}:{}),
     key: draft.key,
     label: labelChanged ? nextLabel : origField.label,
     type: draft.type,
@@ -1009,9 +958,11 @@ export function parseFieldInput(raw: string, type: FieldType): FieldResult["valu
     return items.length > 0 ? items : null;
   }
   if (type === "Number") {
-    const normalized = trimmed.replace(/[,\s¥￥$€£]/g, "");
+    const numeric = trimmed.normalize("NFKC").replace(/^(?:RMB|CNY|USD|HKD|EUR|GBP|[¥￥$€£])\s*/i,"").replace(/\s*元$/,"");
+    if (!/^[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?$/.test(numeric)) return trimmed;
+    const normalized = numeric.replace(/,/g, "");
     const num = Number(normalized);
-    return Number.isFinite(num) && normalized !== "" ? num : trimmed;
+    return Number.isFinite(num) && Math.abs(num)<=Number.MAX_SAFE_INTEGER ? num : trimmed;
   }
   return raw;
 }

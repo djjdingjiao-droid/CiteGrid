@@ -76,9 +76,8 @@ export function TopBar({
     <header className="topbar">
       <div className="topbar-left">
         <div className="brand">
-          <img className="brand-logo" src={import.meta.env.BASE_URL + "favicon.svg"} alt="" />
+          <img className="brand-logo" src={import.meta.env.CITEGRID_EMBEDDED_DEMO?.logo ?? import.meta.env.BASE_URL + "favicon.svg"} alt="" />
           <span className="brand-title">{t("app.name")}</span>
-          <span className="badge-ver">{t("app.version")}</span>
           {IS_DEMO_MODE && (
             <button
               type="button"
@@ -160,6 +159,7 @@ export function TopBar({
       </div>
 
       <div className="topbar-actions">
+        {!IS_DEMO_MODE && <>
         <button
           type="button"
           className="btn btn-ghost btn-model-trigger" aria-label={modelLabel}
@@ -171,6 +171,7 @@ export function TopBar({
         </button>
 
         <div className="divider-v" />
+        </>}
         <button
           type="button"
           className="icon-btn" aria-label={t("top.local")}

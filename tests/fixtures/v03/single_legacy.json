@@ -1,0 +1,10 @@
+{
+  "format":"citegrid-schema","version":1,
+  "template":{"name":"旧订单","name_en":"Legacy order","schema":[
+    {"key":"order_no","type":"String","label":"订单号","label_en":"Order ID","desc":"编号","desc_en":"Identifier"},
+    {"key":"date","type":"Date","label":"日期","desc":"YYYY-MM-DD"},
+    {"key":"total","type":"Number","label":"总额","desc":"金额"},
+    {"key":"tags","type":"List","label":"标签","desc":"关键词"}
+  ]},
+  "ids":["A1","A2"],"fields":["0007","2026-12-15",687,["a","b"]],"rows":[]
+}

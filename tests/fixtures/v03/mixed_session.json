@@ -1,0 +1,5 @@
+{"version":1,"session_id":"S6","active_template_id":"legacy","active_doc_id":"A1","docs":[
+ {"doc_id":"A1","filename":"example.pdf","status":"extracted","template_id":"legacy","verified":true,
+ "fields":{"order_no":{"value":"0007","original_value":"0001","confidence":0.92,"not_found":false,"edited":true,"needs_review":false,"warning":null,"citations":[{"page":1,"block_id":"B1","bbox":[0.1,0.1,0.4,0.2]}]}},"warnings":[]},
+ {"doc_id":"A2","filename":"other.pdf","status":"extracting","template_id":"legacy","verified":false,"fields":{},"warnings":[]}
+]}

@@ -1,0 +1,167 @@
+/* Viewer surfaces use one normalized coordinate space for all supported formats. */
+.image-tile {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+.image-tile img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+  user-select: none;
+}
+.read-select {
+  width: auto;
+  max-width: 132px;
+  text-overflow: ellipsis;
+}
+.reader-running,
+.import-options,
+.combine-form li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.reader-running {
+  color: var(--text-secondary);
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.import-options {
+  justify-content: space-between;
+}
+.import-mode {
+  min-width: 0;
+  max-width: 100%;
+  color: var(--text-secondary);
+  background: var(--bg-panel);
+  border: 0;
+  font-size: 12px;
+}
+.doc-item-top input[type="checkbox"] {
+  margin: 0 2px;
+  flex: none;
+  accent-color: var(--accent);
+}
+.unbound-body {
+  margin: auto;
+  text-align: center;
+  padding: 28px 18px;
+  max-width: 370px;
+}
+.unbound-body h2 {
+  font-size: 17px;
+  font-weight: 600;
+}
+.unbound-body p,
+.combine-form p,
+.read-preview p {
+  margin: 8px 0 18px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.unbound-body select {
+  width: 100%;
+  margin-bottom: 12px;
+}
+.unbound-body button {
+  background: transparent;
+  border-color: transparent;
+  color: var(--accent);
+}
+.combine-form label {
+  display: grid;
+  gap: 8px;
+}
+.combine-form input,
+.combine-form li,
+.read-preview details {
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  padding: 9px;
+}
+.combine-form input {
+  color: var(--text-primary);
+  background: var(--bg-card);
+  width: 100%;
+}
+.combine-form ol {
+  margin: 0;
+  padding: 0;
+}
+.combine-form li {
+  margin: 5px 0;
+  cursor: grab;
+}
+.combine-form li span {
+  min-width: 65px;
+  color: var(--text-secondary);
+}
+.combine-form li strong {
+  flex: 1;
+  min-width: 0;
+  font-weight: 500;
+}
+.combine-form li .icon {
+  transform: rotate(90deg);
+}
+.read-preview details {
+  margin-bottom: 8px;
+}
+.read-preview summary {
+  cursor: pointer;
+}
+.read-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 10px;
+}
+.read-columns pre {
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 6px 0 0;
+  font-size: 12px;
+}
+.read-columns > div {
+  padding: 9px;
+  background: var(--bg-card);
+  border-radius: 5px;
+}
+@container viewer (width<385px) {
+  .read-select {
+    max-width: 102px;
+  }
+}
+@media (max-width: 530px) {
+  .read-columns {
+    grid-template-columns: 1fr;
+  }
+}
+.first-import-options {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.first-import-options summary {
+  cursor: pointer;
+}
+.first-import-options[open] summary {
+  margin-bottom: 6px;
+}
+.read-area {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+.read-area input {
+  margin-block-start: 12px;
+}
+.read-area details {
+  flex: 1;
+  min-width: 0;
+}

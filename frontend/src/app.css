@@ -939,3 +939,18 @@ dialog.cg-dialog::backdrop {
   font-style: italic;
   background: color-mix(in srgb, var(--accent-soft) 32%, transparent);
 }
+
+.ai-gen-top-row.with-structure {grid-template-columns:minmax(0,1fr) minmax(140px, .6fr) 112px}
+.ai-draft-row.with-level {grid-template-columns:auto minmax(98px,1fr) 106px 89px 1.45fr}
+.design-disclosure, .design-ready {display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;color:var(--text-secondary);font-size:12px;overflow-wrap:anywhere}
+.design-ready {justify-content:space-between;padding:8px 0}
+.design-summary {font-size:13px;line-height:1.6;overflow-wrap:anywhere}
+.design-summary p {margin:2px 0;color:var(--text-secondary)}
+.design-summary summary {cursor:pointer}
+@media(max-width:660px) {
+  .ai-gen-top-row.with-structure {grid-template-columns:minmax(0,1fr) 112px}
+  .ai-gen-top-row.with-structure .ai-gen-doc-field {grid-column:1/-1}
+  .ai-draft-row.with-level {grid-template-columns:auto 1fr minmax(80px,auto)}
+  .ai-draft-row.with-level select:nth-of-type(2) {grid-column:2}
+  .ai-draft-row.with-level .ai-draft-desc-cell {grid-column:2/-1}
+}

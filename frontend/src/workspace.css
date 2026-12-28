@@ -79,7 +79,6 @@
 .pdf-toolbar-left { justify-content: flex-start; }
 .pdf-toolbar-left > .icon { color: var(--text-muted); }
 .pdf-filename { font-size: 13px; font-weight: 600; }
-.engine-select { margin-left: auto; width: 9em; max-width: 38%; color: var(--text-secondary); border-color: transparent; flex-shrink: 0; }
 .pdf-toolbar-right, .sub-bar { min-height: 44px; padding: 5px 12px; background: var(--bg-card); }
 .pdf-toolbar-cluster { display: flex; align-items: center; gap: 3px; }
 .pdf-toolbar-cluster .btn { color: var(--text-secondary); border-color: transparent; background: transparent; padding-inline: 6px; }

@@ -1,3 +1,5 @@
+import { IS_DEMO_MODE } from "./config";
+import { sniffMime, type ImportItem } from "./documentV2";
 import type {
   ApiErrorBody,
   ExportRequest,
@@ -32,7 +34,8 @@ async function toApiError(res: Response): Promise<ApiError> {
   return new ApiError("UNKNOWN", `HTTP ${res.status}`, res.status);
 }
 
-async function request(input: string, init?: RequestInit): Promise<Response> {
+export async function request(input: string, init?: RequestInit): Promise<Response> {
+  if (IS_DEMO_MODE) throw new ApiError("DEMO_OFFLINE", "Offline demo");
   let res: Response;
   try {
     res = await fetch(input, init);
@@ -54,7 +57,7 @@ async function prepareUploadPayload(file: File, signal?: AbortSignal): Promise<B
     if (file.size <= MAX_UPLOAD_BUFFER_BYTES) {
       const buf = await file.arrayBuffer();
       if (signal?.aborted) throw new ApiError("ABORTED", "aborted");
-      return new Blob([buf], { type: file.type || "application/pdf" });
+      return new Blob([buf], { type: file.type || (await sniffMime(new Blob([buf]))) });
     }
     // 超大文件不整体读入内存，仅探测首字节以确认浏览器具备本地读取权限
     await file.slice(0, 1).arrayBuffer();
@@ -70,7 +73,7 @@ async function prepareUploadPayload(file: File, signal?: AbortSignal): Promise<B
 }
 
 async function isBackendReachable(signal?: AbortSignal): Promise<boolean> {
-  if (signal?.aborted) return false;
+  if (IS_DEMO_MODE || signal?.aborted) return false;
   const probeCtrl = new AbortController();
   const onParentAbort = () => probeCtrl.abort();
   signal?.addEventListener("abort", onParentAbort, { once: true });
@@ -90,13 +93,21 @@ async function isBackendReachable(signal?: AbortSignal): Promise<boolean> {
   }
 }
 
-export async function uploadDocument(file: File, signal?: AbortSignal): Promise<ParseResponse> {
+async function sendUpload(file: File, signal?: AbortSignal, item?: ImportItem) {
   const payload = await prepareUploadPayload(file, signal);
   const form = new FormData();
   form.append("file", payload, file.name);
   try {
-    const res = await request("/api/documents", { method: "POST", body: form, signal });
-    return (await res.json()) as ParseResponse;
+    if (item) {
+      form.append("recognition", item.mode);
+      for (const key of ["request_id", "import_batch_id", "import_index", "queue_order"] as const)
+        form.append(key, String(item[key]));
+    }
+    return await request(item ? "/api/v2/documents" : "/api/documents", {
+      method: "POST",
+      body: form,
+      signal,
+    });
   } catch (e) {
     if (e instanceof ApiError && e.code === "NETWORK_ERROR") {
       if (await isBackendReachable(signal)) {
@@ -106,6 +117,17 @@ export async function uploadDocument(file: File, signal?: AbortSignal): Promise<
     }
     throw e;
   }
+}
+
+export async function uploadDocument(file: File, signal?: AbortSignal): Promise<ParseResponse> {
+  return (await sendUpload(file, signal)).json();
+}
+
+export async function uploadItem(
+  item: ImportItem,
+  signal?: AbortSignal,
+): Promise<import("./clientV2").Pointer> {
+  return (await sendUpload(item.file, signal, item)).json();
 }
 
 export async function fetchSessionDocuments(signal?: AbortSignal): Promise<SessionDocumentsResponse> {
@@ -189,10 +211,10 @@ function parseDownloadFilename(header: string | null, fallback: string): string 
 
 /** 调用无状态 `POST /api/export` 生成并返回文件 Blob 与文件名。 */
 export async function exportDocuments(
-  payload: ExportRequest,
+  payload: ExportRequest | ReturnType<typeof import("./exportV2").exportPayload>,
   signal?: AbortSignal,
 ): Promise<{ blob: Blob; filename: string }> {
-  const res = await request("/api/export", {
+  const res = await request("template" in payload ? "/api/v2/export" : "/api/export", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),

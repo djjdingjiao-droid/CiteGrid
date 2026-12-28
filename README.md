@@ -1,103 +1,87 @@
 # CiteGrid
 
-Open-source, local-first PDF extraction workbench — extract structured Excel/CSV/JSON from PDFs with visual bounding-box verification.
+Turn PDFs, scans and screenshots into Excel, CSV or JSON on your computer. Click a result to check the original, or select an area on the page to create fields and tables.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![PyPI](https://img.shields.io/pypi/v/citegrid.svg)](https://pypi.org/project/citegrid/)
 [![Python >=3.10](https://img.shields.io/badge/Python-%3E%3D3.10-3776AB.svg)](https://github.com/djjdingjiao-droid/CiteGrid)
 [![GitHub Stars](https://img.shields.io/github/stars/djjdingjiao-droid/CiteGrid?style=social)](https://github.com/djjdingjiao-droid/CiteGrid)
 
-[Live Demo](https://djjdingjiao-droid.github.io/CiteGrid/) · [中文文档](./README_CN.md) · Quick run: `uvx citegrid`
+[Live demo](https://djjdingjiao-droid.github.io/CiteGrid/) · [中文文档](./README_CN.md) · [Validation log](./docs/v03-validation.md)
 
-<!-- TODO(Phase 4B): Replace static screenshot with 15s demo GIF (e.g. ./docs/demo.gif) -->
-![CiteGrid Workbench Preview](./docs/demo-preview.png)
+**This checkout contains the unreleased v0.3 workbench.** `uvx citegrid` installs the published version. Run this checkout locally to use the features below. The hosted demo may show an earlier build.
 
-*Preview screenshot of the CiteGrid offline demo (click a table cell → PDF jumps and highlights the source bounding box → edit or inline-tune a field → export to Excel).*
+![CiteGrid invoice review](./docs/demo-preview.png)
 
-## Why CiteGrid
+*The v0.2 invoice example shows how to trace a field back to the source. In v0.3 you can also select a region on the page to fill a cell.*
 
-- **Local-first & private**: Parses text-layer PDFs locally with `PyMuPDF` and binds to `127.0.0.1` by default. Extraction and sample-based schema generation send text to your selected endpoint. Use a local model for fully offline processing. Browser `localStorage` stores model profiles (including API keys) and session review snapshots.
-- **Visual bounding-box verification**: Side-by-side `pdf.js` viewer and editable form/summary grid. Clicking a cell scrolls to the exact source page and highlights its bounding box; fields with confidence `< 0.80` or failing source-text checks are flagged for review.
-- **AI schema generation & custom templates (v0.2)**: Auto-generate structured schemas from a sample PDF, a natural-language prompt, or both (`POST /api/schemas/generate`) with preview sample values. Create, rename, delete, and share custom templates via `.citegrid-schema.json` import/export alongside the 3 built-in templates (`invoice`, `paper`, `resume`).
-- **Cross-document incremental sync & inline prompt tuning (v0.2)**: Schema edits automatically track field semantic fingerprints to detect missing or stale cells. Batch-sync all affected documents from the non-blocking banner or per-column Summary Grid menu (with concurrency cap, progress/cancel, failure isolation, and automatic protection of human-edited / verified cells), or click `Tune` directly on any review card to tweak a field's `desc`/`type`, immediately re-extract that cell, and sync the remaining documents in one click.
-- **Any OpenAI-compatible LLM**: Works with Ollama, DeepSeek, OpenAI, Gemini, or any `/v1` OpenAI-compatible endpoint with multi-provider saved profiles and one-click connection testing.
-- **One-line start, zero infra**: Frontend assets are bundled into the Python wheel. Run `uvx citegrid` on Python >= 3.10 with no Node.js, Docker, or database; export to `.xlsx`, `.csv` (UTF-8 BOM), or `.json`.
+## Local preview
 
-## Quick start
+In a built checkout, open `frontend/dist-demo/CiteGrid-offline.html` directly. It contains six sample PDFs, an order screenshot and preset results. No server is needed. Rebuild it with `cd frontend && npm run build:offline`. Use the local workbench below to process your own files.
 
-Requires Python >= 3.10 and [`uv`](https://docs.astral.sh/uv/).
+![Practice screenshot with five orders](./frontend/public/demo/orders.png)
 
-```bash
-uvx citegrid
-```
+On the Apple Silicon Mac used for validation, the installed environment took about 390 MiB and grew to 404 MiB after first use. The first launch and first recognition job can each take tens of seconds. Keep the installed environment for offline work. A fresh installation needs the dependency packages.
 
-CLI options:
+## Run from source
 
-- `--host` (default `127.0.0.1`; prints a security warning if set to `0.0.0.0` or `::` since v0.2 has no auth)
-- `--port` (default `8765`; auto-increments if already in use)
-- `--no-browser` (start the server without opening a browser tab)
-
-**Example Ollama setup** (in the UI model settings modal):
-
-```text
-Base URL: http://localhost:11434/v1
-Model:    qwen2.5:14b
-API Key:  (leave empty)
-```
-
-> **v0.2 scope**: Text-layer PDFs only (no OCR/scanned PDFs yet; pages without text return a `NO_TEXT_LAYER` warning). Custom templates and model profiles persist in browser `localStorage`, while uploaded PDFs live in server memory/temp storage for the current session.
-
-## How citations work
-
-LLMs are unreliable at predicting pixel coordinates directly. CiteGrid first splits each PDF with `PyMuPDF` into line-level text blocks (`B1, B2, ...`) with deterministic normalized `[x0, y0, x1, y1]` bounding boxes. The LLM only returns field values, `source_block_ids`, and confidence scores; the backend maps valid block IDs back to exact coordinates and verifies extracted values against the cited text to flag likely hallucinations.
-
-```mermaid
-flowchart LR
-    A["PDF Document"] --> B["PyMuPDF Line Parser"]
-    B --> C["Blocks (B1..Bn) + Normalized BBox"]
-    C --> D["LLM Structured Extraction (JSON)"]
-    D --> E["Value + source_block_ids + Confidence"]
-    E --> F["Backend BBox Lookup & Text Check"]
-    F --> G["pdf.js Viewer + SVG Highlight Review"]
-```
-
-## Comparison
-
-| Tool | Open source | Local-first | Visual verification UI | Pricing model |
-| :--- | :--- | :--- | :--- | :--- |
-| **CiteGrid (v0.2)** | Yes (MIT) | Yes (PyMuPDF + local/BYO LLM) | Yes (side-by-side PDF + table review + inline tuning) | Free (BYO LLM or local Ollama) |
-| **Cloud studios** (e.g., Reducto Studio, LlamaExtract) | No (closed platform) | Cloud-first (self-hosting is Enterprise-only) | Yes (web studio with citations) | Usage / credit-based (free tier + paid/Enterprise) |
-| **Parser libraries** (e.g., Docling, MinerU, PyMuPDF) | Yes | Yes | Conversion playgrounds (`docling-serve`, `mineru-gradio`); no spreadsheet review workbench | Free (OSS) |
-
-CiteGrid builds on deterministic parsers (PyMuPDF in v0.2; Docling planned in v0.3) to provide an interactive extraction and review layer.
-
-## Development & packaging
+Use Python 3.10 or later, [uv](https://docs.astral.sh/uv/) and Node.js 22.13 or later. Installation downloads dependencies, including the OCR models. Local inference works offline.
 
 ```bash
-# 1. Run backend tests
-uv run pytest
-
-# 2. Build frontend & sync static assets into backend/citegrid/static/
-python scripts/sync_frontend.py
-
-# 3. Build wheel & verify local uvx launch
-uv build --wheel
-uvx --from . citegrid
+uv sync --frozen
+(cd frontend && npm ci && npm run build)
+uv run --frozen python scripts/sync_frontend.py --skip-build
+uv run --frozen citegrid
 ```
 
-For frontend hot-reload during development, start FastAPI (`uv run citegrid --no-browser`) and Vite (`cd frontend && npm run dev`; `/api` proxies to `http://127.0.0.1:8765`).
+The workbench starts on `http://127.0.0.1:8765` and tries the next port if it is busy. Set a starting port with `--port 8766` or suppress browser launch with `--no-browser`. Keep the loopback address. The local server has no sign-in requirement.
 
-To build the offline GitHub Pages demo locally:
+## Start with one screenshot
+
+1. Choose **Import documents**, drop files on the workbench or paste an image with ⌘V / Ctrl+V outside text inputs. Each file starts as a separate document. Select and reorder images to create a combined copy while retaining the originals.
+2. Leave recognition on **Auto**. CiteGrid uses native PDF text where available and runs local OCR on scans and image regions that lack a usable text layer. Blank pages, reading failures and partially readable pages have separate states. Re-read just a selection and compare the candidate before applying it.
+3. Click **Select** and draw around an ID or amount. Review the text and fill a new or existing field. For a list, include its headers and choose the table action. Check the dividers, header, row start and stopping conditions. The preview shows the first three rows and the total count. Apply to use the full result.
+4. Click a cell to locate its source. Equal amounts in separate rows have distinct locations. Adjust dividers, reread cells or correct them manually to resolve conflicts. Undo the latest change, save reusable rules and exchange templates as `.citegrid-schema.json`.
+5. Choose **Apply to other documents**. Check the scope, preview one target and reuse that result when you run the batch. Retry failed files separately. Edits, manually linked sources and confirmed values are protected by default. Check the affected fields before forcing an update.
+
+Try `frontend/public/demo/orders.png`. Expect five rows totaling 926.00. Row three has no quantity. Row four has quantity 20 and amount 399.00. Selection and fixed regions work without an API key or language model.
+
+| Structure | Example | Output |
+| --- | --- | --- |
+| One record per document | Invoice, paper or résumé | Original single-row layout with String, Number, Date and List fields |
+| One record per row | Orders or account activity | Filename, document ID and stable row ID per record |
+| Main record and details | Order with line items | Two Excel sheets joined by document ID, or a nested array in JSON |
+
+Limit exports to checked documents in the current template, verified documents or both. Citations are optional. CSV uses UTF-8 with a BOM. Import identifier columns as text to preserve leading zeros such as `0007`. Main amounts repeat in detail CSV rows. Count them only once per document. Partial exports require confirmation and omit ambiguous rows and unresolved cell values. Check the listed gaps before sharing a file.
+
+## Privacy and recovery
+
+- Supported inputs include PDF, PNG, JPEG, BMP, TIFF and static WebP. Multipage TIFFs stay together. Defaults are 50 MiB per file, 300 pages, 40 million pixels per frame and 50,000 pixels per edge. Change the upload limit with `CITEGRID_MAX_UPLOAD_MB`. See `/api/v2/capabilities` for the active limits.
+- **Fixed regions** use the local text layer and your selection rules. **Smart extraction** and schema generation send the relevant text, positions and field requirements to your chosen model. Use Ollama with `http://localhost:11434/v1` and an installed model, or configure an OpenAI-compatible service. A remote provider may bill requests already sent even if you cancel.
+- **External OCR** uses separate credentials. The HTTP adapter and Baidu adapter send approved PNG crops after confirmation. Connection tests use a generated image. OCR settings stay in page memory. Model profiles, including saved keys, use browser local storage. Use a trusted personal browser profile. See [OCR setup and protocol](./docs/ocr-http-v1.md) and [local OCR dependencies](./docs/ocr-dependencies.md).
+- **Recovery** depends on the same browser profile, origin and port. Templates and preferences stay in the browser. Results, request receipts and undo data use IndexedDB. Originals are temporary and expire when the server stops. Download remaining results from the recovery notice after a restart. If a save fails or another tab writes first, download a copy before reloading. Check the receipt after a lost response before retrying a paid request.
+- **Before rolling back**, keep your originals and export templates and reviewed results. Stop the new server, then use a separate directory and port for v0.2.0. The older client handles compatible single records and text PDFs only. Keep the v2 browser data so you can access remaining review copies on the original origin with the new client.
+
+## Development and packaging
+
+Run `uv run --frozen citegrid --no-browser` for the backend, then `cd frontend && npm run dev` in another terminal. Vite listens on port 5173 by default and proxies API requests to port 8765. For a different backend set `CITEGRID_DEV_API=http://127.0.0.1:8766`.
 
 ```bash
-cd frontend && VITE_DEMO_MODE=true npx vite build --base=/CiteGrid/
+uv run --frozen pytest
+(cd frontend && npm test && npm run typecheck && npm run build)
+uv run --frozen python scripts/sync_frontend.py --skip-build
+uv run --frozen python scripts/build_preview.py
+uvx --from ./dist/v03-local/citegrid-0.3.0.dev0-py3-none-any.whl citegrid --no-browser
 ```
 
-## Roadmap
+The static demo uses sample images, positions and PDFs. Try region selection, review and CSV/JSON export in the browser. Run the local workbench for your own files and Excel exports. Build the demo separately from the Python package.
 
-- **v0.2 (shipped)**: AI schema generation from sample PDF + prompt; independent custom template management with `.citegrid-schema.json` import/export; cross-document incremental batch sync & Stale change detection with human-edit protection; inline field prompt tuning (`Tune`) & instant re-extraction in the review pane.
-- **v0.3 (planned)**: Drag-to-select PDF regions to backfill cells; nested line-item tables (e.g., invoice rows); Docling engine for scanned PDFs/OCR and complex tables; batch CLI (`citegrid extract ./pdfs -o out.xlsx`).
-- **v1.0 (planned)**: Local SQLite workspace persistence with resume support; community schema template library; MCP Server mode for coding agents (Claude Code, Cursor).
+```bash
+(cd frontend && VITE_DEMO_MODE=true npm run build -- --base=/CiteGrid/ --outDir=dist-demo/CiteGrid)
+uv run --frozen python tests/serve_demo.py frontend/dist-demo/CiteGrid
+```
+
+Open `http://127.0.0.1:5175/CiteGrid/`. The [validation log](./docs/v03-validation.md) records test steps, sample limitations and outstanding live integrations.
 
 ## Star History
 

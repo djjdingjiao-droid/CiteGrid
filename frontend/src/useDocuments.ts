@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, deleteDocument, extractDocument, uploadDocument } from "./api";
+import type { DirectRun } from "./directExtraction";
 import { IS_DEMO_MODE } from "./config";
+import { supportsDirect } from "./incremental";
+import { hasResult, isProtected, isV2 } from "./resultReducer";
 import {
   cloneFieldValue,
   emptyFieldResult,
@@ -100,6 +103,7 @@ function mergeExtractWarnings(existing: Warning[], incoming: Warning[]): Warning
 }
 
 interface FullExtractTask {
+  baseline: DocState;
   kind: "full";
   docId: string;
   schema: SchemaField[];
@@ -108,6 +112,7 @@ interface FullExtractTask {
 }
 
 interface IncrementalExtractTask {
+  baseline: DocState;
   kind: "incremental";
   taskId: string;
   docId: string;
@@ -132,6 +137,7 @@ interface BatchTracker {
 }
 
 export interface UseDocumentsOptions {
+  directRun?: { current: DirectRun | undefined };
   detectTemplate?: (blocks: Block[], filename: string) => string | null;
   onDocAutoClassified?: (
     docId: string,
@@ -146,7 +152,7 @@ export function useDocuments(
   onExtractFinished?: (summary: ExtractFinishSummary) => void,
   options?: UseDocumentsOptions,
 ) {
-  const [docs, setDocs] = useState<DocState[]>([]);
+  const [docs, renderDocs] = useState<DocState[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [extractProgress, setExtractProgress] = useState<ExtractProgress>({
     active: false,
@@ -159,11 +165,18 @@ export function useDocuments(
   const [failedIncremental, setFailedIncremental] = useState<FailedIncrementalBatch | null>(null);
 
   const docsRef = useRef<DocState[]>([]);
-  docsRef.current = docs;
+  // Async responses must see a blur/edit that happened earlier in the same event loop turn.
+  const setDocs = useCallback((update: React.SetStateAction<DocState[]>) => {
+    const next = typeof update === "function" ? update(docsRef.current) : update;
+    docsRef.current = next;
+    renderDocs(next);
+  }, []);
   const activeIdRef = useRef<string | null>(null);
   activeIdRef.current = activeId;
   const finishCbRef = useRef(onExtractFinished);
   finishCbRef.current = onExtractFinished;
+  const directRun = options?.directRun;
+  const legacyCompatible = (d: DocState) => supportsDirect(d, !!directRun?.current);
   const detectTemplateRef = useRef(options?.detectTemplate);
   detectTemplateRef.current = options?.detectTemplate;
   const autoClassifiedCbRef = useRef(options?.onDocAutoClassified);
@@ -239,76 +252,76 @@ export function useDocuments(
     });
   }, []);
 
-  const clearDocFieldExtracts = useCallback((docId: string) => {
-    const prefix = `${docId}:`;
-    fieldExtractCtrls.current.forEach((ctrl, mapKey) => {
-      if (mapKey.startsWith(prefix)) {
-        ctrl.abort();
-        fieldExtractCtrls.current.delete(mapKey);
-      }
-    });
-
-    // 互斥清理：中止并移除该文档待执行/在途的批量增量任务，避免与整篇重抽、切模板或删除冲突
-    let removedCount = 0;
-    const keptPending: ExtractTask[] = [];
-    for (const task of extractPending.current) {
-      if (task.kind === "incremental" && task.docId === docId) {
-        removedCount += 1;
-        for (const f of task.schema) {
-          const mapKey = `${docId}:${f.key}`;
-          if (incrementalFieldOwner.current.get(mapKey) === task.taskId) {
-            incrementalFieldOwner.current.delete(mapKey);
-          }
+  const clearDocFieldExtracts = useCallback(
+    (docId: string) => {
+      const prefix = `${docId}:`;
+      fieldExtractCtrls.current.forEach((ctrl, mapKey) => {
+        if (mapKey.startsWith(prefix)) {
+          ctrl.abort();
+          fieldExtractCtrls.current.delete(mapKey);
         }
-      } else {
-        keptPending.push(task);
-      }
-    }
-    extractPending.current = keptPending;
+      });
 
-    incrementalCtrls.current.forEach((entry, taskId) => {
-      if (entry.docId === docId) {
-        removedCount += 1;
-        incrementalAborted.current.add(taskId);
-        entry.ctrl.abort();
-        incrementalCtrls.current.delete(taskId);
-        for (const k of entry.keys) {
-          const mapKey = `${docId}:${k}`;
-          if (incrementalFieldOwner.current.get(mapKey) === taskId) {
-            incrementalFieldOwner.current.delete(mapKey);
+      // 互斥清理：中止并移除该文档待执行/在途的批量增量任务，避免与整篇重抽、切模板或删除冲突
+      let removedCount = 0;
+      const keptPending: ExtractTask[] = [];
+      for (const task of extractPending.current) {
+        if (task.kind === "incremental" && task.docId === docId) {
+          removedCount += 1;
+          for (const f of task.schema) {
+            const mapKey = `${docId}:${f.key}`;
+            if (incrementalFieldOwner.current.get(mapKey) === task.taskId) {
+              incrementalFieldOwner.current.delete(mapKey);
+            }
           }
+        } else {
+          keptPending.push(task);
         }
       }
-    });
+      extractPending.current = keptPending;
 
-    if (removedCount > 0 && trackerRef.current) {
-      trackerRef.current.total = Math.max(
-        trackerRef.current.done,
-        trackerRef.current.total - removedCount,
-      );
-      if (extractRunning.current === 0 && extractPending.current.length === 0) {
-        trackerRef.current = null;
-        setExtractProgress({ active: false, done: 0, total: 0, ok: 0, fail: 0 });
-      } else {
-        setExtractProgress({
-          active: true,
-          done: trackerRef.current.done,
-          total: trackerRef.current.total,
-          ok: trackerRef.current.ok,
-          fail: trackerRef.current.fail,
-          mode: trackerRef.current.mode,
-        });
+      incrementalCtrls.current.forEach((entry, taskId) => {
+        if (entry.docId === docId) {
+          removedCount += 1;
+          incrementalAborted.current.add(taskId);
+          entry.ctrl.abort();
+          incrementalCtrls.current.delete(taskId);
+          for (const k of entry.keys) {
+            const mapKey = `${docId}:${k}`;
+            if (incrementalFieldOwner.current.get(mapKey) === taskId) {
+              incrementalFieldOwner.current.delete(mapKey);
+            }
+          }
+        }
+      });
+
+      if (removedCount > 0 && trackerRef.current) {
+        trackerRef.current.total = Math.max(trackerRef.current.done, trackerRef.current.total - removedCount);
+        if (extractRunning.current === 0 && extractPending.current.length === 0) {
+          trackerRef.current = null;
+          setExtractProgress({ active: false, done: 0, total: 0, ok: 0, fail: 0 });
+        } else {
+          setExtractProgress({
+            active: true,
+            done: trackerRef.current.done,
+            total: trackerRef.current.total,
+            ok: trackerRef.current.ok,
+            fail: trackerRef.current.fail,
+            mode: trackerRef.current.mode,
+          });
+        }
       }
-    }
 
-    setExtractingFields((prev) => {
-      if (!(docId in prev)) return prev;
-      const next = { ...prev };
-      delete next[docId];
-      return next;
-    });
-    pruneFailedIncrementalDoc(new Set([docId]));
-  }, [pruneFailedIncrementalDoc]);
+      setExtractingFields((prev) => {
+        if (!(docId in prev)) return prev;
+        const next = { ...prev };
+        delete next[docId];
+        return next;
+      });
+      pruneFailedIncrementalDoc(new Set([docId]));
+    },
+    [pruneFailedIncrementalDoc],
+  );
 
   const patch = useCallback((id: string, update: (d: DocState) => DocState) => {
     setDocs((prev) => prev.map((d) => (d.doc_id === id ? update(d) : d)));
@@ -351,8 +364,7 @@ export function useDocuments(
                 : d,
             ),
           );
-          const isActiveDoc =
-            activeIdRef.current === localId || activeIdRef.current === res.doc_id;
+          const isActiveDoc = activeIdRef.current === localId || activeIdRef.current === res.doc_id;
           setActiveId((cur) => (cur === localId ? res.doc_id : cur));
           if (detectedTplId) {
             autoClassifiedCbRef.current?.(res.doc_id, res.filename, detectedTplId, batchSize, isActiveDoc);
@@ -400,10 +412,20 @@ export function useDocuments(
   const pumpExtract = useCallback(() => {
     while (extractRunning.current < EXTRACT_CONCURRENCY && extractPending.current.length > 0) {
       const task = extractPending.current.shift()!;
-      const target = docsRef.current.find((d) => d.doc_id === task.docId);
+      const current = docsRef.current.find((d) => d.doc_id === task.docId);
+      const start = task.baseline;
+      const target =
+        current &&
+        (!isV2(current) || start.template_id === current.template_id) &&
+        current.base_revision === start.base_revision &&
+        current.binding?.template_revision === start.binding?.template_revision
+          ? current
+          : undefined;
 
       if (task.kind === "full") {
-        if (!target || target.pages.length === 0 || isLocalId(target.doc_id)) {
+        if (!target || !legacyCompatible(target) || target.pages.length === 0 || isLocalId(target.doc_id)) {
+          if (current?.status === "extracting")
+            patch(task.docId, (d) => ({ ...d, status: hasResult(d) ? "extracted" : "parsed" }));
           if (trackerRef.current) {
             trackerRef.current.done += 1;
             trackerRef.current.fail += 1;
@@ -424,18 +446,30 @@ export function useDocuments(
         const tracker = trackerRef.current;
         extractCtrls.current.set(task.docId, ctrl);
 
-        extractDocument(task.docId, task.schema, task.llmConfig, ctrl.signal)
+        (isV2(target) && directRun?.current
+          ? directRun.current(target, task.llmConfig, ctrl.signal)
+          : extractDocument(task.docId, task.schema, task.llmConfig, ctrl.signal)
+        )
           .then((res) => {
             if (ctrl.signal.aborted || !docsRef.current.some((d) => d.doc_id === task.docId)) return;
-            const initialized = initExtractedFields(res.fields, task.rawSchema);
-            patch(task.docId, (d) => ({
-              ...d,
-              status: "extracted",
-              error: undefined,
-              fields: initialized,
-              warnings: mergeExtractWarnings(d.warnings, res.warnings),
-              verified: false,
-            }));
+            if (res) {
+              const initialized = initExtractedFields(res.fields, task.rawSchema);
+              patch(task.docId, (d) => {
+                if (isV2(d)) return d;
+                const fields = { ...d.fields };
+                for (const [key, c] of Object.entries(initialized)) {
+                  if (!isProtected(fields[key]) && fields[key] === target.fields[key]) fields[key] = c;
+                }
+                return {
+                  ...d,
+                  status: "extracted",
+                  error: undefined,
+                  fields,
+                  warnings: mergeExtractWarnings(d.warnings, res.warnings),
+                  verified: false,
+                };
+              });
+            }
             if (tracker && trackerRef.current === tracker) {
               tracker.done += 1;
               tracker.ok += 1;
@@ -455,7 +489,7 @@ export function useDocuments(
               if (extractCtrls.current.get(task.docId) === ctrl) {
                 patch(task.docId, (d) =>
                   d.status === "extracting"
-                    ? { ...d, status: Object.keys(d.fields).length > 0 ? "extracted" : "parsed", error: undefined }
+                    ? { ...d, status: hasResult(d) ? "extracted" : "parsed", error: undefined }
                     : d,
                 );
               }
@@ -493,6 +527,7 @@ export function useDocuments(
       if (
         !target ||
         target.pages.length === 0 ||
+        !legacyCompatible(target) ||
         isLocalId(target.doc_id) ||
         target.status === "parsing" ||
         target.status === "extracting"
@@ -514,9 +549,12 @@ export function useDocuments(
       }
 
       // 排队期间二次检查：若用户在排队等待时已手工编辑了部分字段，直接跳过不浪费请求
-      const effectiveSchema = task.skipEdited
-        ? task.schema.filter((f) => !target.fields[f.key]?.edited)
-        : task.schema;
+      const effectiveSchema = task.schema.filter(
+        (f) =>
+          (!task.skipEdited || !isProtected(target.fields[f.key])) &&
+          target.fields[f.key]?.cell_revision === start.fields[f.key]?.cell_revision &&
+          (isV2(target) || start.fields[f.key] === target.fields[f.key]),
+      );
       const effectiveKeySet = new Set(effectiveSchema.map((f) => f.key));
       const skippedKeys = allTaskKeys.filter((k) => !effectiveKeySet.has(k));
       if (skippedKeys.length > 0) {
@@ -551,7 +589,10 @@ export function useDocuments(
         keys: effectiveKeys,
       });
 
-      extractDocument(task.docId, effectiveSchema, task.llmConfig, ctrl.signal)
+      (isV2(target) && directRun?.current
+        ? directRun.current(target, task.llmConfig, ctrl.signal, effectiveKeys, !task.skipEdited)
+        : extractDocument(task.docId, effectiveSchema, task.llmConfig, ctrl.signal)
+      )
         .then((res) => {
           if (
             ctrl.signal.aborted ||
@@ -560,30 +601,33 @@ export function useDocuments(
           ) {
             return;
           }
-          const incoming = initExtractedFields(res.fields, effectiveRawSchema);
-          patch(task.docId, (d) => {
-            const nextFields: Record<string, FieldResult> = { ...d.fields };
-            const newlyMerged: FieldResult[] = [];
-            for (const key of effectiveKeys) {
-              if (!(key in incoming)) continue;
-              // 在途竞态保护：请求期间用户手工改过该单元格时绝不覆盖
-              if (task.skipEdited && d.fields[key]?.edited) continue;
-              nextFields[key] = incoming[key];
-              newlyMerged.push(incoming[key]);
-            }
-            const hasNewReview = newlyMerged.some((f) => isFieldNeedsReview(f));
-            const nextVerified = d.verified && !hasNewReview;
-            const nextStatus =
-              d.status === "parsed" || d.status === "error" ? "extracted" : d.status;
-            return {
-              ...d,
-              status: nextStatus,
-              error: nextStatus === "extracted" ? undefined : d.error,
-              fields: nextFields,
-              warnings: mergeExtractWarnings(d.warnings, res.warnings),
-              verified: nextVerified,
-            };
-          });
+          if (res) {
+            const incoming = initExtractedFields(res.fields, effectiveRawSchema);
+            patch(task.docId, (d) => {
+              if (isV2(d)) return d;
+              const nextFields: Record<string, FieldResult> = { ...d.fields };
+              const newlyMerged: FieldResult[] = [];
+              for (const key of effectiveKeys) {
+                if (!(key in incoming)) continue;
+                // 在途竞态保护：请求期间用户手工改过该单元格时绝不覆盖
+                if (d.fields[key] !== target.fields[key] || (task.skipEdited && isProtected(d.fields[key])))
+                  continue;
+                nextFields[key] = incoming[key];
+                newlyMerged.push(incoming[key]);
+              }
+              const hasNewReview = newlyMerged.some((f) => isFieldNeedsReview(f));
+              const nextVerified = d.verified && !hasNewReview;
+              const nextStatus = d.status === "parsed" || d.status === "error" ? "extracted" : d.status;
+              return {
+                ...d,
+                status: nextStatus,
+                error: nextStatus === "extracted" ? undefined : d.error,
+                fields: nextFields,
+                warnings: mergeExtractWarnings(d.warnings, res.warnings),
+                verified: nextVerified,
+              };
+            });
+          }
           if (tracker && trackerRef.current === tracker) {
             tracker.done += 1;
             tracker.ok += 1;
@@ -663,9 +707,7 @@ export function useDocuments(
             ? () => rawSchemaOrResolver
             : resolveSchema;
       const resolveTemplateId =
-        typeof templateIdOrResolver === "function"
-          ? templateIdOrResolver
-          : () => templateIdOrResolver;
+        typeof templateIdOrResolver === "function" ? templateIdOrResolver : () => templateIdOrResolver;
 
       const eligible: Array<{
         doc: DocState;
@@ -675,7 +717,14 @@ export function useDocuments(
       }> = [];
       for (const id of docIds) {
         const d = docsRef.current.find((item) => item.doc_id === id);
-        if (!d || d.pages.length === 0 || isLocalId(d.doc_id) || d.status === "parsing" || d.status === "extracting") {
+        if (
+          !d ||
+          !legacyCompatible(d) ||
+          d.pages.length === 0 ||
+          isLocalId(d.doc_id) ||
+          d.status === "parsing" ||
+          d.status === "extracting"
+        ) {
           continue;
         }
         const schema = resolveSchema(d);
@@ -733,6 +782,7 @@ export function useDocuments(
       for (const item of eligible) {
         extractPending.current.push({
           kind: "full",
+          baseline: item.doc,
           docId: item.doc.doc_id,
           schema: item.schema,
           rawSchema: item.rawSchema,
@@ -764,6 +814,7 @@ export function useDocuments(
         const doc = docsRef.current.find((d) => d.doc_id === item.docId);
         if (
           !doc ||
+          !legacyCompatible(doc) ||
           doc.pages.length === 0 ||
           isLocalId(doc.doc_id) ||
           doc.status === "parsing" ||
@@ -781,7 +832,7 @@ export function useDocuments(
           if (fieldExtractCtrls.current.has(lockKey) || incrementalFieldOwner.current.has(lockKey)) {
             continue;
           }
-          if (skipEdited && doc.fields[f.key]?.edited) {
+          if (skipEdited && isProtected(doc.fields[f.key])) {
             continue;
           }
           fieldsToRun.push(f);
@@ -792,6 +843,7 @@ export function useDocuments(
         const rawFieldsToRun = fieldsToRun.map((f) => rawByKey.get(f.key) ?? f);
         eligible.push({
           kind: "incremental",
+          baseline: doc,
           taskId,
           docId: doc.doc_id,
           schema: fieldsToRun,
@@ -861,7 +913,8 @@ export function useDocuments(
       rawTargetSchema?: SchemaField[],
     ): Promise<ExtractFieldsResult | null> => {
       const target = docsRef.current.find((d) => d.doc_id === docId);
-      if (!target || target.pages.length === 0 || isLocalId(target.doc_id)) return null;
+      if (!target || !legacyCompatible(target) || target.pages.length === 0 || isLocalId(target.doc_id))
+        return null;
       if (target.status === "parsing" || target.status === "extracting") return null;
 
       const fieldsToRun = targetSchema.filter((f) => {
@@ -882,20 +935,33 @@ export function useDocuments(
       addExtractingFieldKeys(docId, keys);
 
       try {
+        if (isV2(target) && directRun?.current) {
+          await directRun.current(target, llmConfig, ctrl.signal, keys, false);
+          return { ok: true, count: keys.length };
+        }
         const res = await extractDocument(docId, fieldsToRun, llmConfig, ctrl.signal);
         if (ctrl.signal.aborted || !docsRef.current.some((d) => d.doc_id === docId)) {
           return null;
         }
         const mergedIncoming = initExtractedFields(res.fields, rawFieldsToRun);
         const hasNewReview = Object.values(mergedIncoming).some((f) => isFieldNeedsReview(f));
-        patch(docId, (d) => ({
-          ...d,
-          status: "extracted",
-          error: undefined,
-          fields: { ...d.fields, ...mergedIncoming },
-          warnings: mergeExtractWarnings(d.warnings, res.warnings),
-          verified: d.verified && !hasNewReview,
-        }));
+        patch(docId, (d) =>
+          isV2(d)
+            ? d
+            : {
+                ...d,
+                status: "extracted",
+                error: undefined,
+                fields: {
+                  ...d.fields,
+                  ...Object.fromEntries(
+                    Object.entries(mergedIncoming).filter(([k]) => d.fields[k] === target.fields[k]),
+                  ),
+                },
+                warnings: mergeExtractWarnings(d.warnings, res.warnings),
+                verified: d.verified && !hasNewReview,
+              },
+        );
         return { ok: true, count: keys.length };
       } catch (e: unknown) {
         if (ctrl.signal.aborted || !docsRef.current.some((d) => d.doc_id === docId)) {
@@ -990,7 +1056,7 @@ export function useDocuments(
       setDocs((prev) =>
         prev.map((d) =>
           queuedFullIds.has(d.doc_id) && d.status === "extracting"
-            ? { ...d, status: Object.keys(d.fields).length > 0 ? "extracted" : "parsed", error: undefined }
+            ? { ...d, status: hasResult(d) ? "extracted" : "parsed", error: undefined }
             : d,
         ),
       );
@@ -1049,7 +1115,8 @@ export function useDocuments(
       let hadFields = false;
       const target = docsRef.current.find((d) => d.doc_id === docId);
       if (!target || target.template_id === nextTemplateId) return false;
-      hadFields = Object.keys(target.fields).length > 0;
+      if (isV2(target)) return false;
+      hadFields = hasResult(target);
       clearDocFieldExtracts(docId);
       if (target.status === "extracting") {
         extractCtrls.current.get(docId)?.abort();
@@ -1074,7 +1141,7 @@ export function useDocuments(
   /** 删除自定义模板时，将引用该模板的所有会话文档安全回退至 fallbackTemplateId（保留 PDF 解析结果）。 */
   const reassignDocsTemplate = useCallback(
     (removedTemplateId: string, fallbackTemplateId: string): number => {
-      const affected = docsRef.current.filter((d) => d.template_id === removedTemplateId);
+      const affected = docsRef.current.filter((d) => !isV2(d) && d.template_id === removedTemplateId);
       if (affected.length === 0) return 0;
 
       const affectedIds = new Set(affected.map((d) => d.doc_id));
@@ -1088,7 +1155,7 @@ export function useDocuments(
 
       setDocs((prev) =>
         prev.map((d) => {
-          if (d.template_id !== removedTemplateId) return d;
+          if (isV2(d) || d.template_id !== removedTemplateId) return d;
           return {
             ...d,
             template_id: fallbackTemplateId,
@@ -1128,20 +1195,23 @@ export function useDocuments(
     [enqueueExtract, enqueueUpload, patch],
   );
 
-  const removeDoc = useCallback((id: string) => {
-    uploadCtrls.current.get(id)?.abort();
-    extractCtrls.current.get(id)?.abort();
-    clearDocFieldExtracts(id);
-    files.current.delete(id);
-    uploadBatchSizeRef.current.delete(id);
-    uploadPending.current = uploadPending.current.filter((p) => p !== id);
-    extractPending.current = extractPending.current.filter((t) => t.docId !== id);
-    const idx = docsRef.current.findIndex((d) => d.doc_id === id);
-    const neighbor = docsRef.current[idx + 1] ?? docsRef.current[idx - 1];
-    setDocs((prev) => prev.filter((d) => d.doc_id !== id));
-    setActiveId((cur) => cur === id ? neighbor?.doc_id ?? null : cur);
-    if (!IS_DEMO_MODE && !isLocalId(id)) void deleteDocument(id).catch(() => undefined);
-  }, [clearDocFieldExtracts]);
+  const removeDoc = useCallback(
+    (id: string, deleted = false) => {
+      uploadCtrls.current.get(id)?.abort();
+      extractCtrls.current.get(id)?.abort();
+      clearDocFieldExtracts(id);
+      files.current.delete(id);
+      uploadBatchSizeRef.current.delete(id);
+      uploadPending.current = uploadPending.current.filter((p) => p !== id);
+      extractPending.current = extractPending.current.filter((t) => t.docId !== id);
+      const idx = docsRef.current.findIndex((d) => d.doc_id === id);
+      const neighbor = docsRef.current[idx + 1] ?? docsRef.current[idx - 1];
+      setDocs((prev) => prev.filter((d) => d.doc_id !== id));
+      setActiveId((cur) => (cur === id ? (neighbor?.doc_id ?? null) : cur));
+      if (!deleted && !IS_DEMO_MODE && !isLocalId(id)) void deleteDocument(id).catch(() => undefined);
+    },
+    [clearDocFieldExtracts],
+  );
 
   /** 直接替换当前文档队列（用于离线 Demo 切换模板时载入示例数据）。 */
   const replaceDocs = useCallback((nextDocs: DocState[], nextActiveId?: string | null) => {
@@ -1150,27 +1220,30 @@ export function useDocuments(
   }, []);
 
   /** 更新单字段值并自动维护 edited / not_found 留痕。 */
-  const updateFieldValue = useCallback((docId: string, fieldKey: string, rawText: string, type: FieldType) => {
-    const parsedVal = parseFieldInput(rawText, type);
-    patch(docId, (d) => {
-      const prevField: FieldResult = d.fields[fieldKey] ?? emptyFieldResult();
-      const orig = prevField.original_value;
-      const edited = !valuesEqual(parsedVal, orig);
-      const isEmpty = parsedVal === null || (Array.isArray(parsedVal) && parsedVal.length === 0);
-      return {
-        ...d,
-        fields: {
-          ...d.fields,
-          [fieldKey]: {
-            ...prevField,
-            value: parsedVal,
-            edited,
-            not_found: isEmpty,
+  const updateFieldValue = useCallback(
+    (docId: string, fieldKey: string, rawText: string, type: FieldType) => {
+      const parsedVal = parseFieldInput(rawText, type);
+      patch(docId, (d) => {
+        const prevField: FieldResult = d.fields[fieldKey] ?? emptyFieldResult();
+        const orig = prevField.original_value;
+        const edited = !valuesEqual(parsedVal, orig);
+        const isEmpty = parsedVal === null || (Array.isArray(parsedVal) && parsedVal.length === 0);
+        return {
+          ...d,
+          fields: {
+            ...d.fields,
+            [fieldKey]: {
+              ...prevField,
+              value: parsedVal,
+              edited,
+              not_found: isEmpty,
+            },
           },
-        },
-      };
-    });
-  }, [patch]);
+        };
+      });
+    },
+    [patch],
+  );
 
   /** 人工确认单字段：置 needs_review = false 并消除 warning。 */
   const confirmField = useCallback(
@@ -1242,6 +1315,9 @@ export function useDocuments(
 
   return {
     docs,
+    docsRef,
+    setDocs,
+    patch,
     activeId,
     setActiveId,
     extractProgress,

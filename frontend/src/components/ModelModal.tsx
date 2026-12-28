@@ -90,12 +90,14 @@ interface Props {
   open: boolean;
   store: LLMProfilesStore;
   onClose: () => void;
-  onSaveProfile: (provider: LLMProviderId, config: LLMConfig) => void;
-  onSwitchActive: (provider: LLMProviderId) => void;
+  onSaveProfile: (provider: LLMProviderId, config: LLMConfig) => boolean;
+  onSwitchActive: (provider: LLMProviderId) => boolean;
+  onOCR?: () => void;
 }
 
-export function ModelModal({ open, store, onClose, onSaveProfile, onSwitchActive }: Props) {
-  const { t, err } = useI18n();
+export function ModelModal({ open, store, onClose, onSaveProfile, onSwitchActive, onOCR }: Props) {
+  const { t, err, lang } = useI18n();
+  const [saveFailed, setSaveFailed] = useState(false);
   const [editingProvider, setEditingProvider] = useState<LLMProviderId>(store.active_provider);
   const [drafts, setDrafts] = useState<DraftMap>(() => buildInitialDrafts(store));
   const [showKey, setShowKey] = useState(false);
@@ -121,6 +123,7 @@ export function ModelModal({ open, store, onClose, onSaveProfile, onSwitchActive
       return;
     }
     if (!justOpened) return;
+    setSaveFailed(false);
     setEditingProvider(store.active_provider);
     setDrafts(buildInitialDrafts(store));
     setShowKey(false);
@@ -178,13 +181,14 @@ export function ModelModal({ open, store, onClose, onSaveProfile, onSwitchActive
     if (id === editingProvider) return;
     abortTest();
     setEditingProvider(id);
+    setSaveFailed(false);
     setShowKey(false);
     setErrors({});
     setTestState({ status: "idle" });
 
     // 点到已配好的 Tab 立即切换生效；未配置的 Tab 仅切表单，不动当前生效模型
     if (isProfileConfigured(id, store.profiles[id]) && id !== store.active_provider) {
-      onSwitchActive(id);
+      if (!onSwitchActive(id)) setSaveFailed(true);
     }
   };
 
@@ -239,7 +243,10 @@ export function ModelModal({ open, store, onClose, onSaveProfile, onSwitchActive
       model: currentDraft.model.trim(),
       api_key: currentDraft.api_key,
     };
-    onSaveProfile(editingProvider, cleaned);
+    if (!onSaveProfile(editingProvider, cleaned)) {
+      setSaveFailed(true);
+      return;
+    }
     abortTest();
     setTestState({ status: "idle" });
     onClose();
@@ -278,6 +285,18 @@ export function ModelModal({ open, store, onClose, onSaveProfile, onSwitchActive
         </div>
       </div>
 
+      {onOCR && (
+        <div className="ocr-link">
+          <span>
+            {lang === "zh"
+              ? "导入默认使用本地识别。语言模型仅在主动提取或生成模板时接收文字。"
+              : "Imports use local OCR. Model extraction and template generation send text on request."}
+          </span>
+          <button type="button" className="inline-action" onClick={onOCR}>
+            {lang === "zh" ? "文字识别设置" : "OCR settings"}
+          </button>
+        </div>
+      )}
       <div className="model-tab-bar" role="tablist" aria-label={t("model.presets")}>
         {LLM_PROVIDER_IDS.map((id) => {
           const meta = PROVIDER_META[id];
@@ -314,7 +333,10 @@ export function ModelModal({ open, store, onClose, onSaveProfile, onSwitchActive
 
       <form id="model-config-form" className="modal-form" noValidate onSubmit={handleSave}>
         <div className="model-tab-meta">
-          <span className="pill" data-state={isCurrentActiveConfigured ? "active" : isEditingConfigured ? "ready" : "empty"}>
+          <span
+            className="pill"
+            data-state={isCurrentActiveConfigured ? "active" : isEditingConfigured ? "ready" : "empty"}
+          >
             {isCurrentActiveConfigured
               ? t("model.tab.inUse")
               : isEditingConfigured
@@ -328,7 +350,10 @@ export function ModelModal({ open, store, onClose, onSaveProfile, onSwitchActive
 
         <div className="form-field">
           <label htmlFor="cfg-base-url">
-            {t("model.baseUrl")} <span className="field-req" aria-hidden>*</span>
+            {t("model.baseUrl")}{" "}
+            <span className="field-req" aria-hidden>
+              *
+            </span>
           </label>
           <input
             id="cfg-base-url"
@@ -341,12 +366,19 @@ export function ModelModal({ open, store, onClose, onSaveProfile, onSwitchActive
             placeholder={currentMeta.baseUrlPlaceholder}
             onChange={(e) => updateDraftField("base_url", e.target.value)}
           />
-          {errors.base_url && <span id="error-base_url" className="field-error-text">{errors.base_url}</span>}
+          {errors.base_url && (
+            <span id="error-base_url" className="field-error-text">
+              {errors.base_url}
+            </span>
+          )}
         </div>
 
         <div className="form-field">
           <label htmlFor="cfg-model-name">
-            {t("model.name")} <span className="field-req" aria-hidden>*</span>
+            {t("model.name")}{" "}
+            <span className="field-req" aria-hidden>
+              *
+            </span>
           </label>
           <input
             id="cfg-model-name"
@@ -359,7 +391,11 @@ export function ModelModal({ open, store, onClose, onSaveProfile, onSwitchActive
             placeholder={currentMeta.modelPlaceholder}
             onChange={(e) => updateDraftField("model", e.target.value)}
           />
-          {errors.model && <span id="error-model" className="field-error-text">{errors.model}</span>}
+          {errors.model && (
+            <span id="error-model" className="field-error-text">
+              {errors.model}
+            </span>
+          )}
         </div>
 
         <div className="form-field">
@@ -368,7 +404,10 @@ export function ModelModal({ open, store, onClose, onSaveProfile, onSwitchActive
               t("model.apiKeyOptional")
             ) : (
               <>
-                {t("model.apiKeyRequiredLabel")} <span className="field-req" aria-hidden>*</span>
+                {t("model.apiKeyRequiredLabel")}{" "}
+                <span className="field-req" aria-hidden>
+                  *
+                </span>
               </>
             )}
           </label>
@@ -382,7 +421,9 @@ export function ModelModal({ open, store, onClose, onSaveProfile, onSwitchActive
               value={currentDraft.api_key}
               autoComplete="off"
               placeholder={
-                editingProvider === "ollama" ? t("model.apiKeyOptionalPlaceholder") : currentMeta.apiKeyPlaceholder
+                editingProvider === "ollama"
+                  ? t("model.apiKeyOptionalPlaceholder")
+                  : currentMeta.apiKeyPlaceholder
               }
               onChange={(e) => updateDraftField("api_key", e.target.value)}
             />
@@ -395,7 +436,11 @@ export function ModelModal({ open, store, onClose, onSaveProfile, onSwitchActive
               {showKey ? t("model.hideKey") : t("model.showKey")}
             </button>
           </div>
-          {errors.api_key && <span id="error-api_key" className="field-error-text">{errors.api_key}</span>}
+          {errors.api_key && (
+            <span id="error-api_key" className="field-error-text">
+              {errors.api_key}
+            </span>
+          )}
         </div>
 
         <div className="model-test-row">
@@ -409,7 +454,14 @@ export function ModelModal({ open, store, onClose, onSaveProfile, onSwitchActive
             {testState.status === "testing" ? t("model.testing") : t("model.testBtn")}
           </button>
 
-          {testState.status === "ok" && (
+          {saveFailed && (
+            <span role="alert" className="model-test-result error">
+              {lang === "zh"
+                ? "模型档案未保存，原配置仍在使用。请检查浏览器存储后重试。"
+                : "Profile not saved. Your previous settings are active. Check browser storage and retry."}
+            </span>
+          )}
+          {!saveFailed && testState.status === "ok" && (
             <span className="model-test-result ok" role="status" aria-live="polite">
               {t("model.testSuccess", { ms: testState.latencyMs })}
             </span>

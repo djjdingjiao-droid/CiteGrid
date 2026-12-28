@@ -17,6 +17,8 @@ const paths = {
   next: "m9 6 6 6-6 6",
   prev: "m15 6-6 6 6 6",
   fit: "M3 4v16m18 0V4M6 12h12m-9-3-3 3 3 3m6-6 3 3-3 3",
+  rotate: "M20 9a8 8 0 1 0 .4 5M20 3v6h-6M9 10h5v6H9z",
+  select: "M4 8V4h4m3 0h2m3 0h4v4m0 3v2m0 3v4h-4m-3 0h-2m-3 0H4v-4m0-3v-2",
   focus: "M3 8V4h5m8 0h5v4M3 16v4h5m8 0h5v-4M8 10h8v4H8z",
   blocks: "M3 4h18v6H3zM3 14h7v6H3zm11 0h7v6h-7z",
   review: "M10 6h11M10 12h11M10 18h11M3 6l1 1 2-2M3 12l1 1 2-2M3 18l1 1 2-2",

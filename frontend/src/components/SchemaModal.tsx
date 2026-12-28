@@ -1,3 +1,12 @@
+import { generateDesign, recoverDesign } from "../generateDesign";
+import { operationMessage } from "../clientV2";
+import { modelLabel, type ModelAccess } from "../smartRequest";
+import { partitionDraft, type DesignView, type DraftCandidate } from "../schemaDesign";
+import type { Session } from "../useDocumentImport";
+import type { SelectionDraft } from "../selection";
+import { TemplateRules, settingsFor, type RuleSettings } from "./TemplateRules";
+import { isExtended, templateDefinition } from "../templateV2";
+import type { Structure } from "../typesV2";
 import { Icon } from "./Icon";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
@@ -61,7 +70,13 @@ interface DragSession {
 }
 
 function reorderList<T>(items: T[], fromIndex: number, toIndex: number): T[] {
-  if (fromIndex === toIndex || fromIndex < 0 || toIndex < 0 || fromIndex >= items.length || toIndex >= items.length) {
+  if (
+    fromIndex === toIndex ||
+    fromIndex < 0 ||
+    toIndex < 0 ||
+    fromIndex >= items.length ||
+    toIndex >= items.length
+  ) {
     return items;
   }
   const next = items.slice();
@@ -71,6 +86,8 @@ function reorderList<T>(items: T[], fromIndex: number, toIndex: number): T[] {
 }
 
 interface DraftRow {
+  detail?: boolean;
+  required?: boolean;
   id: string;
   key: string;
   label: string;
@@ -79,17 +96,13 @@ interface DraftRow {
   origField: SchemaField | null;
 }
 
-interface AiCandidateRow {
-  id: string;
-  key: string;
-  label: string;
-  type: FieldType;
-  desc: string;
-  sample_value: string | null;
-  checked: boolean;
-}
+type AiCandidateRow = DraftCandidate;
 
 interface AiDraftState {
+  structure?: Structure;
+  reasons?: string[];
+  preview?: DesignView["preview"];
+  estimate?: number;
   suggestedNameZh: string;
   suggestedNameEn: string;
   initialShownName: string;
@@ -102,6 +115,12 @@ interface AiDraftState {
 }
 
 export interface Props {
+  v2?: boolean;
+  area?: SelectionDraft;
+  modelAccess: ModelAccess;
+  session: Session;
+  onPreview: (id: string, tpl: TemplatePreset) => void;
+  onApplyTemplate: (tpl: TemplatePreset) => void;
   open: boolean;
   templates: TemplatePreset[];
   activeTemplateId: string;
@@ -130,7 +149,7 @@ function getTemplateRawSchema(
   return customSchemas[tpl.id] ?? tpl.schema;
 }
 
-function buildDraftRows(rawSchema: SchemaField[], lang: Lang): DraftRow[] {
+function buildDraftRows(rawSchema: SchemaField[], lang: Lang, detail = false): DraftRow[] {
   return rawSchema.map((f) => {
     const projected = projectField(f, lang);
     return {
@@ -140,6 +159,8 @@ function buildDraftRows(rawSchema: SchemaField[], lang: Lang): DraftRow[] {
       type: f.type,
       desc: projected.desc,
       origField: f,
+      detail,
+      required: f.required,
     };
   });
 }
@@ -231,7 +252,8 @@ function buildDemoPresetResponse(
               label: "Breach & Penalty Clauses",
               type: "List",
               desc: "Key default, late payment, and early termination penalty clauses",
-              sample_value: "0.05%/day late fee after 10 days, 2 months rent penalty for unauthorized sublease",
+              sample_value:
+                "0.05%/day late fee after 10 days, 2 months rent penalty for unauthorized sublease",
             },
           ]
         : [
@@ -426,6 +448,12 @@ function buildDemoPresetResponse(
 }
 
 export function SchemaModal({
+  v2,
+  onApplyTemplate,
+  area,
+  modelAccess,
+  session,
+  onPreview,
   open,
   templates,
   activeTemplateId,
@@ -444,6 +472,8 @@ export function SchemaModal({
   onNotify,
 }: Props) {
   const { lang, t, err, warn } = useI18n();
+  const [rules, setRules] = useState<Record<string, RuleSettings>>({});
+  const [structures, setStructures] = useState<Record<string, Structure>>({});
   const [editingTemplateId, setEditingTemplateId] = useState(activeTemplateId);
   const [stagedTemplates, setStagedTemplates] = useState<TemplatePreset[]>([]);
   const [draftsByTpl, setDraftsByTpl] = useState<Record<string, DraftRow[]>>({});
@@ -459,6 +489,9 @@ export function SchemaModal({
   const [aiPanelOpen, setAiPanelOpen] = useState(false);
   const [sampleDocId, setSampleDocId] = useState<string>("");
   const [aiPrompt, setAiPrompt] = useState("");
+  const [hint, setHint] = useState<Structure | "auto">("auto");
+  const [savedDraft, setSavedDraft] = useState<{ sample: string; template: TemplatePreset }>();
+  const [recoverable, setRecoverable] = useState(false);
   const [maxFields, setMaxFields] = useState<number>(8);
   const [aiGenerating, setAiGenerating] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
@@ -477,26 +510,23 @@ export function SchemaModal({
   const demoTimerRef = useRef<number | null>(null);
   const prevOpenRef = useRef(false);
 
-  const allTemplates = useMemo(
-    () => [...templates, ...stagedTemplates],
-    [templates, stagedTemplates],
-  );
-  const builtinTemplates = useMemo(
-    () => allTemplates.filter((tpl) => tpl.builtin !== false),
-    [allTemplates],
-  );
-  const customTemplates = useMemo(
-    () => allTemplates.filter((tpl) => tpl.builtin === false),
-    [allTemplates],
-  );
+  const allTemplates = useMemo(() => [...templates, ...stagedTemplates], [templates, stagedTemplates]);
+  const builtinTemplates = useMemo(() => allTemplates.filter((tpl) => tpl.builtin !== false), [allTemplates]);
+  const customTemplates = useMemo(() => allTemplates.filter((tpl) => tpl.builtin === false), [allTemplates]);
 
   const sampleDocs = useMemo(
     () =>
       docs.filter(
-        (d) => d.status !== "parsing" && d.pages.length > 0 && !d.doc_id.startsWith("local_"),
+        (d) =>
+          d.status !== "parsing" &&
+          d.pages.length > 0 &&
+          !d.doc_id.startsWith("local_") &&
+          !d.active_job_id &&
+          (!v2 || !!d.blocks.length),
       ),
-    [docs],
+    [docs, v2],
   );
+  const selectedArea = area?.doc_id === sampleDocId ? area : undefined;
 
   const currentTemplate = useMemo(
     () => allTemplates.find((tpl) => tpl.id === editingTemplateId) ?? null,
@@ -509,6 +539,52 @@ export function SchemaModal({
   );
 
   const rows = draftsByTpl[editingTemplateId] ?? [];
+  const structure = structures[editingTemplateId] ?? currentTemplate?.structure ?? "single";
+  const zh = lang === "zh";
+  const levelNames = {
+    single: zh ? "一份一行" : "One row per file",
+    records: zh ? "每条一行" : "One row per record",
+    master_detail: zh ? "基本信息和明细" : "Main fields and details",
+  };
+  function buildTemplate(tpl: TemplatePreset) {
+    const type = structures[tpl.id] ?? tpl.structure ?? "single";
+    const main: SchemaField[] = [],
+      detail: SchemaField[] = [];
+    for (const r of draftsByTpl[tpl.id] ?? []) {
+      if (!r.label.trim()) continue;
+      const f = applySchemaFieldEdits(
+        r.origField,
+        { key: r.key, label: r.label, type: r.type, desc: r.desc },
+        lang,
+      );
+      if (r.required) f.required = true;
+      else delete f.required;
+      (type === "records" || (type === "master_detail" && r.detail) ? detail : main).push(f);
+    }
+    const settings = rules[tpl.id] ?? settingsFor(tpl, type);
+    const result = {
+      ...tpl,
+      structure: type,
+      schema: main,
+      row_schema: detail,
+      ...settings,
+      template_revision: (tpl.template_revision ?? 0) + 1,
+    };
+    return { ...result, ...templateDefinition(result) };
+  }
+  function selectStructure(type: Structure) {
+    const previous = structure;
+    setRules((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => id !== editingTemplateId)));
+    setStructures((s) => ({ ...s, [editingTemplateId]: type }));
+    updateCurrentRows((items) =>
+      items.map((r, i) => ({
+        ...r,
+        detail:
+          type === "records" ||
+          (type === "master_detail" && (previous === "records" ? i > 0 : (r.detail ?? false))),
+      })),
+    );
+  }
   const isCurrentBuiltinCustomized = Boolean(
     !isCurrentCustom && editingTemplateId && customSchemas[editingTemplateId],
   );
@@ -683,25 +759,55 @@ export function SchemaModal({
         : (templates[0]?.id ?? "");
     const nextDrafts: Record<string, DraftRow[]> = {};
     for (const tpl of templates) {
-      nextDrafts[tpl.id] = buildDraftRows(getTemplateRawSchema(tpl, customSchemas), lang);
+      nextDrafts[tpl.id] = [
+        ...buildDraftRows(getTemplateRawSchema(tpl, customSchemas), lang),
+        ...buildDraftRows(tpl.row_schema ?? [], lang, true),
+      ];
     }
 
     const defaultSampleId =
       activeDocId && sampleDocs.some((d) => d.doc_id === activeDocId) ? activeDocId : "";
 
     setStagedTemplates([]);
+    setStructures({});
+    setRules({});
     setEditingTemplateId(initialTplId);
     setDraftsByTpl(nextDrafts);
     setDirtyMap({});
     setIsRenaming(false);
     setConfirmDeleteTpl(null);
-    setAiPanelOpen(false);
-    setSampleDocId(defaultSampleId);
+    setAiPanelOpen(!!area);
+    setHint("auto");
+    setSavedDraft(undefined);
+    setRecoverable(false);
+    if (modelAccess.enabled && session.db.current) {
+      void session.db.current
+        .jobs(session.sessionId)
+        .then((items) =>
+          setRecoverable(
+            items.some(
+              (j) => j.operation === "generate" && j.provider_config_revision === modelAccess.revision,
+            ),
+          ),
+        )
+        .catch(() => {});
+    }
+    setSampleDocId(area?.doc_id ?? defaultSampleId);
     setAiPrompt("");
     setMaxFields(8);
     setAiError(null);
     setAiDraft(null);
-  }, [open, activeTemplateId, templates, customSchemas, lang, activeDocId, sampleDocs, cancelDrag, abortAiGeneration]);
+  }, [
+    open,
+    activeTemplateId,
+    templates,
+    customSchemas,
+    lang,
+    activeDocId,
+    sampleDocs,
+    cancelDrag,
+    abortAiGeneration,
+  ]);
 
   useEffect(() => {
     if (!dragState) return;
@@ -810,6 +916,7 @@ export function SchemaModal({
   const addRow = () => {
     const existingKeys = new Set(rows.map((r) => r.key));
     const newRow = createEmptyDraftRow(existingKeys);
+    newRow.detail = structure !== "single";
     pendingFocusIdRef.current = newRow.id;
     updateCurrentRows((prev) => [...prev, newRow]);
   };
@@ -895,34 +1002,31 @@ export function SchemaModal({
   // ---- M2: 导出单套模板 JSON (.citegrid-schema.json) ----
   const handleExportTemplateJson = () => {
     if (!currentTemplate || currentTemplate.builtin !== false) return;
-    const nonEmptyRows = rows.filter((r) => r.label.trim().length > 0);
-    let exportSchema: SchemaField[];
-    if (nonEmptyRows.length > 0) {
-      const usedKeys = new Set<string>();
-      exportSchema = nonEmptyRows.map((r, idx) =>
-        applySchemaFieldEdits(
-          r.origField,
-          {
-            key: normalizeSchemaFieldKey(r.key, usedKeys, idx + 1),
-            label: r.label,
-            type: r.type,
-            desc: r.desc,
-          },
-          lang,
-        ),
-      );
-    } else if (currentTemplate.schema.length > 0) {
-      exportSchema = currentTemplate.schema;
-    } else {
-      onNotify(t("schema.minOne"));
+    let definition: TemplatePreset;
+    try {
+      definition = buildTemplate(currentTemplate);
+    } catch {
+      onNotify(zh ? "请检查字段层级和区域规则引用。" : "Check field levels and references in region rules.");
       return;
     }
-
-    const { content, filename } = serializeTemplateExport({
-      name: currentTemplate.name,
-      name_en: currentTemplate.name_en,
-      schema: exportSchema,
-    });
+    const anchors =
+      definition.regions?.flatMap((r) =>
+        r.kind === "table"
+          ? [...(r.header ?? []), ...r.stop_labels]
+          : r.kind === "label"
+            ? [r.anchor.text]
+            : [],
+      ) ?? [];
+    if (
+      anchors.length &&
+      !window.confirm(
+        (zh
+          ? "分享前请检查以下标签和表头，确认继续？\n"
+          : "Review these labels before sharing. Continue?\n") + anchors.join(" · "),
+      )
+    )
+      return;
+    const { content, filename } = serializeTemplateExport(definition);
     const blob = new Blob([content], { type: "application/json;charset=utf-8" });
     triggerBlobDownload(blob, filename);
     onNotify(t("schema.tpl.exportedToast", { filename }));
@@ -940,10 +1044,21 @@ export function SchemaModal({
         rawText,
         allTemplates.map((tpl) => tpl.id),
       );
+      if (!v2 && isExtended(imported)) {
+        onNotify(
+          zh
+            ? "此模板包含新版功能，请先升级本地服务。"
+            : "Update the local server to use the features in this template.",
+        );
+        return;
+      }
       onCreateCustomTemplate(imported, null);
       setDraftsByTpl((prev) => ({
         ...prev,
-        [imported.id]: buildDraftRows(imported.schema, lang),
+        [imported.id]: [
+          ...buildDraftRows(imported.schema, lang),
+          ...buildDraftRows(imported.row_schema ?? [], lang, true),
+        ],
       }));
       setDirtyMap((prev) => {
         const next = { ...prev };
@@ -952,7 +1067,12 @@ export function SchemaModal({
       });
       setEditingTemplateId(imported.id);
       const displayName = lang === "en" ? imported.name_en : imported.name;
-      onNotify(t("schema.tpl.importedToast", { name: displayName, n: imported.schema.length }));
+      onNotify(
+        t("schema.tpl.importedToast", {
+          name: displayName,
+          n: imported.schema.length + (imported.row_schema?.length ?? 0),
+        }),
+      );
     } catch (errObj) {
       if (errObj instanceof SchemaImportError) {
         onNotify(t(`schema.tpl.importErr.${errObj.code}`));
@@ -1012,9 +1132,13 @@ export function SchemaModal({
 
   // ---- M1: AI 生成字段 ----
   const populateAiDraftFromResponse = useCallback(
-    (res: GenerateSchemaResponse, usedSampleDocId: string | null) => {
+    (res: DesignView, usedSampleDocId: string | null) => {
       const shownName = lang === "en" ? res.suggested_name_en : res.suggested_name;
       setAiDraft({
+        structure: res.structure,
+        reasons: res.reasons,
+        preview: res.preview,
+        estimate: res.estimate,
         suggestedNameZh: res.suggested_name,
         suggestedNameEn: res.suggested_name_en,
         initialShownName: shownName,
@@ -1030,6 +1154,7 @@ export function SchemaModal({
           type: f.type,
           desc: f.desc,
           sample_value: f.sample_value,
+          detail: res.detail?.includes(f.key),
           checked: true,
         })),
       });
@@ -1050,15 +1175,15 @@ export function SchemaModal({
     }, 360);
   };
 
-  const handleGenerateSchema = async () => {
+  const handleGenerateSchema = async (recover = false) => {
     if (IS_DEMO_MODE) {
       onNotify(t("demo.toastSchemaGen"));
       onOpenLocalModal();
       return;
     }
     const trimmedPrompt = aiPrompt.trim();
-    if (!sampleDocId && !trimmedPrompt) return;
-    if (!onEnsureLlmConfigured()) return;
+    if (!recover && !sampleDocId && !trimmedPrompt) return;
+    if (!recover && !onEnsureLlmConfigured()) return;
 
     abortAiGeneration();
     setAiError(null);
@@ -1069,6 +1194,34 @@ export function SchemaModal({
     const existingKeys = rows.filter((r) => r.label.trim().length > 0).map((r) => r.key);
 
     try {
+      if (modelAccess.enabled) {
+        if (recover) {
+          const result = await recoverDesign(session, modelAccess, ctrl.signal);
+          if (!ctrl.signal.aborted) populateAiDraftFromResponse(result.draft, result.sample);
+          return;
+        }
+        const sample = sampleDocs.find((d) => d.doc_id === sampleDocId);
+        if (sampleDocId && !sample) throw new Error("REVISION_CONFLICT");
+        const result = await generateDesign(
+          session,
+          modelAccess,
+          {
+            sample,
+            area: selectedArea,
+            lang,
+            hint,
+            prompt: trimmedPrompt,
+            keys: existingKeys,
+            max: maxFields,
+          },
+          ctrl.signal,
+        );
+        if (!ctrl.signal.aborted) {
+          populateAiDraftFromResponse(result, sampleDocId || null);
+          setRecoverable(true);
+        }
+        return;
+      }
       const res = await generateSchema(
         {
           doc_id: sampleDocId || null,
@@ -1085,7 +1238,11 @@ export function SchemaModal({
     } catch (e) {
       if (ctrl.signal.aborted) return;
       if (e instanceof ApiError && e.code === "ABORTED") return;
-      const message = e instanceof ApiError ? err(e.code, e.message) : err("UNKNOWN");
+      const message = modelAccess.enabled
+        ? operationMessage(e, zh)
+        : e instanceof ApiError
+          ? err(e.code, e.message)
+          : err("UNKNOWN");
       setAiError(message);
       onNotify(message);
     } finally {
@@ -1143,16 +1300,28 @@ export function SchemaModal({
     if (!selected) return;
 
     const usedKeys = new Set<string>();
-    const schema: SchemaField[] = selected.map((item, idx) => ({
+    const fields: SchemaField[] = selected.map((item, idx) => ({
       key: normalizeSchemaFieldKey(item.key, usedKeys, idx + 1),
       label: item.label,
       type: item.type,
       desc: item.desc,
     }));
 
+    const level = aiDraft.structure ?? "single";
+    let schema: SchemaField[], row_schema: SchemaField[];
+    try {
+      const split = partitionDraft(
+        selected.map((item, i) => ({ detail: item.detail, field: fields[i] })),
+        level,
+      );
+      schema = split.schema.map((r) => r.field);
+      row_schema = split.row_schema.map((r) => r.field);
+    } catch {
+      onNotify(zh ? "基本信息和明细各需保留至少一个字段。" : "Keep a field at both levels.");
+      return;
+    }
     const { name, name_en } = resolveDraftTemplateNames(aiDraft);
-    const isCurrentBlankStaged =
-      isCurrentStaged && rows.every((r) => r.label.trim().length === 0);
+    const isCurrentBlankStaged = isCurrentStaged && rows.every((r) => r.label.trim().length === 0);
 
     const newId = isCurrentBlankStaged
       ? editingTemplateId
@@ -1163,6 +1332,7 @@ export function SchemaModal({
       name,
       name_en,
       schema,
+      ...(v2 ? { row_schema, structure: level, default_method: "smart" as const, template_revision: 1 } : {}),
       builtin: false,
       created_at: new Date().toISOString(),
     };
@@ -1172,9 +1342,13 @@ export function SchemaModal({
     }
 
     onCreateCustomTemplate(newTpl, aiDraft.sampleDocId);
+    if (aiDraft.sampleDocId && modelAccess.enabled)
+      setSavedDraft({ sample: aiDraft.sampleDocId, template: newTpl });
+    setStructures((old) => ({ ...old, [newId]: level }));
+    setRules((old) => ({ ...old, [newId]: settingsFor(newTpl, level) }));
     setDraftsByTpl((prev) => ({
       ...prev,
-      [newTpl.id]: buildDraftRows(newTpl.schema, lang),
+      [newTpl.id]: [...buildDraftRows(newTpl.schema, lang), ...buildDraftRows(row_schema, lang, true)],
     }));
     setDirtyMap((prev) => {
       const next = { ...prev };
@@ -1187,7 +1361,7 @@ export function SchemaModal({
     onNotify(
       t("schema.ai.savedNewToast", {
         name: lang === "en" ? newTpl.name_en : newTpl.name,
-        n: newTpl.schema.length,
+        n: selected.length,
       }),
     );
   };
@@ -1198,6 +1372,17 @@ export function SchemaModal({
     const selected = getSelectedAiCandidates();
     if (!selected) return;
 
+    if (
+      aiDraft?.structure &&
+      structure !== "master_detail" &&
+      aiDraft.structure !== structure &&
+      !window.confirm(
+        zh
+          ? "当前模板只有一个层级。将所选字段追加到该层级？"
+          : "Append selected fields to the current template’s single level?",
+      )
+    )
+      return;
     const nonBlankExisting = rows.filter((r) => r.label.trim().length > 0);
     const usedKeys = new Set<string>(nonBlankExisting.map((r) => r.key));
     const appendedRows: DraftRow[] = selected.map((item, idx) => ({
@@ -1206,6 +1391,7 @@ export function SchemaModal({
       label: item.label,
       type: item.type,
       desc: item.desc,
+      detail: structure === "records" || (structure === "master_detail" && !!item.detail),
       origField: null,
     }));
 
@@ -1226,12 +1412,37 @@ export function SchemaModal({
     if (!selected) return;
 
     const usedKeys = new Set<string>();
+    const level = aiDraft.structure ?? "single";
+    if (v2) {
+      try {
+        partitionDraft(selected, level);
+      } catch {
+        onNotify(zh ? "基本信息和明细各需保留至少一个字段。" : "Keep a field at both levels.");
+        return;
+      }
+      if (
+        (rules[editingTemplateId] ?? (currentTemplate && settingsFor(currentTemplate, structure)))?.regions
+          .length &&
+        !window.confirm(
+          zh
+            ? "替换字段将重置对应取值区域和校验规则。继续？"
+            : "Replace fields and reset their regions and checks?",
+        )
+      )
+        return;
+      setStructures((old) => ({ ...old, [editingTemplateId]: level }));
+      setRules((old) => ({
+        ...old,
+        [editingTemplateId]: { regions: [], row_key: [], checks: [], default_method: "smart" },
+      }));
+    }
     const replacedRows: DraftRow[] = selected.map((item, idx) => ({
       id: `r_${++draftSeq}`,
       key: normalizeSchemaFieldKey(item.key, usedKeys, idx + 1),
       label: item.label,
       type: item.type,
       desc: item.desc,
+      detail: item.detail,
       origField: null,
     }));
 
@@ -1293,6 +1504,7 @@ export function SchemaModal({
 
     const updates: Record<string, SchemaField[]> = {};
     const newlyCommittedTemplates: TemplatePreset[] = [];
+    const modified: TemplatePreset[] = [];
 
     for (const tplId of targetIds) {
       const tplRows = draftsByTpl[tplId] ?? [];
@@ -1311,31 +1523,43 @@ export function SchemaModal({
         return;
       }
 
-      const usedKeys = new Set<string>();
-      const nextSchema = cleaned.map((r, idx) =>
-        applySchemaFieldEdits(
-          r.origField,
-          {
-            key: normalizeSchemaFieldKey(r.key, usedKeys, idx + 1),
-            label: r.label,
-            type: r.type,
-            desc: r.desc,
-          },
-          lang,
-        ),
-      );
-
-      if (stagedTpl) {
-        newlyCommittedTemplates.push({
-          ...stagedTpl,
-          schema: nextSchema,
-          builtin: false,
-        });
-      } else {
-        updates[tplId] = nextSchema;
+      const previous = allTemplates.find((t) => t.id === tplId);
+      if (!previous) return;
+      let next: TemplatePreset;
+      try {
+        next = buildTemplate(previous);
+      } catch {
+        setEditingTemplateId(tplId);
+        onNotify(
+          zh ? "请检查两层字段、行键、区域和合计规则。" : "Check levels, row keys, regions and total checks.",
+        );
+        return;
       }
+      if (stagedTpl) newlyCommittedTemplates.push(next);
+      else if (next.structure !== (previous.structure ?? "single")) {
+        const count = docs.filter((d) => d.template_id === tplId).length;
+        if (
+          !window.confirm(
+            zh
+              ? "结构变更将另存新模板，原有 " + count + " 份文档和区域规则保持不变。继续？"
+              : "Save the new structure as a copy? " +
+                  count +
+                  " linked documents and their rules will stay unchanged.",
+          )
+        )
+          return;
+        newlyCommittedTemplates.push({
+          ...next,
+          id: createCustomTemplateId(allTemplates.map((t) => t.id)),
+          name: next.name + " 副本",
+          name_en: next.name_en + " copy",
+          builtin: false,
+          template_revision: 1,
+        });
+      } else if (v2 && !previous.builtin) modified.push(next);
+      else updates[tplId] = next.schema;
     }
-
+    for (const tpl of modified) onApplyTemplate(tpl);
     for (const createdTpl of newlyCommittedTemplates) {
       onCreateCustomTemplate(createdTpl, null);
     }
@@ -1346,7 +1570,7 @@ export function SchemaModal({
       onNotify(
         t("schema.tpl.createdToast", {
           name: lang === "en" ? last.name_en : last.name,
-          n: last.schema.length,
+          n: last.schema.length + (last.row_schema?.length ?? 0),
         }),
       );
     }
@@ -1398,9 +1622,7 @@ export function SchemaModal({
   const selectedAiCount = aiDraft
     ? aiDraft.items.filter((i) => i.checked && i.label.trim().length > 0).length
     : 0;
-  const allAiChecked = Boolean(
-    aiDraft && aiDraft.items.length > 0 && aiDraft.items.every((i) => i.checked),
-  );
+  const allAiChecked = Boolean(aiDraft && aiDraft.items.length > 0 && aiDraft.items.every((i) => i.checked));
   const canSubmitAiGenerate = IS_DEMO_MODE
     ? !aiGenerating
     : Boolean(sampleDocId || aiPrompt.trim()) && !aiGenerating;
@@ -1419,11 +1641,7 @@ export function SchemaModal({
                 {hasAnyDirty ? t("schema.unsavedHint") : t("schema.typesHint")}
               </span>
               {isCurrentBuiltinCustomized && (
-                <button
-                  type="button"
-                  className="btn btn-sm btn-ghost"
-                  onClick={handleResetCurrent}
-                >
+                <button type="button" className="btn btn-sm btn-ghost" onClick={handleResetCurrent}>
                   {t("schema.reset")}
                 </button>
               )}
@@ -1484,7 +1702,13 @@ export function SchemaModal({
         {isCurrentCustom && currentTemplate && (
           <div className="schema-custom-toolbar">
             <div className="schema-custom-toolbar-left">
-              <span className="pill pill-violet">{t("schema.tpl.customBadge")}</span>
+              <span className="pill pill-violet">
+                {currentTemplate.session_only
+                  ? zh
+                    ? "本次会话"
+                    : "This session"
+                  : t("schema.tpl.customBadge")}
+              </span>
               {isRenaming ? (
                 <div className="schema-rename-inline">
                   <input
@@ -1510,11 +1734,7 @@ export function SchemaModal({
                   <button type="button" className="btn btn-sm btn-primary" onClick={handleCommitRename}>
                     {t("schema.tpl.renameSave")}
                   </button>
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-ghost"
-                    onClick={() => setIsRenaming(false)}
-                  >
+                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => setIsRenaming(false)}>
                     {t("modal.cancel")}
                   </button>
                 </div>
@@ -1533,13 +1753,15 @@ export function SchemaModal({
                 <button type="button" className="btn btn-sm" onClick={handleExportTemplateJson}>
                   {t("schema.tpl.export")}
                 </button>
-                <button
-                  type="button"
-                  className="btn btn-sm btn-cancel"
-                  onClick={handleRequestDeleteTemplate}
-                >
-                  {t("schema.tpl.delete")}
-                </button>
+                {!currentTemplate.session_only && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-cancel"
+                    onClick={handleRequestDeleteTemplate}
+                  >
+                    {t("schema.tpl.delete")}
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -1581,7 +1803,7 @@ export function SchemaModal({
               </div>
             )}
 
-            <div className="ai-gen-top-row">
+            <div className={"ai-gen-top-row" + (modelAccess.enabled ? " with-structure" : "")}>
               <div className="form-field ai-gen-doc-field">
                 <label htmlFor="cg-ai-sample-doc">{t("schema.ai.sampleDoc")}</label>
                 <select
@@ -1600,6 +1822,25 @@ export function SchemaModal({
                 </select>
               </div>
 
+              {modelAccess.enabled && (
+                <div className="form-field">
+                  <label htmlFor="design-structure">{zh ? "结果形式" : "Structure"}</label>
+                  <select
+                    id="design-structure"
+                    className="modal-input"
+                    value={hint}
+                    disabled={aiGenerating}
+                    onChange={(e) => setHint(e.target.value as Structure | "auto")}
+                  >
+                    <option value="auto">{zh ? "根据样本推荐" : "Suggest from sample"}</option>
+                    {Object.entries(levelNames).map(([key, label]) => (
+                      <option key={key} value={key}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <div className="form-field ai-gen-max-field">
                 <label htmlFor="cg-ai-max-fields">{t("schema.ai.maxFields")}</label>
                 <select
@@ -1646,6 +1887,40 @@ export function SchemaModal({
               </div>
             </div>
 
+            {modelAccess.enabled && (
+              <div className="design-disclosure">
+                <span>
+                  {modelLabel(modelAccess.config) ||
+                    (zh ? "生成前需配置模型" : "Set up a model before generating")}
+                </span>
+                <span>
+                  {selectedArea
+                    ? zh
+                      ? "只发送第 " + selectedArea.page + " 页选区内的完整文字、位置和要求。"
+                      : "Sends only complete selected blocks on page " +
+                        selectedArea.page +
+                        ", positions and instructions."
+                    : sampleDocId
+                      ? zh
+                        ? "发送样本文字、位置和要求。"
+                        : "Sends sample text, positions and instructions."
+                      : zh
+                        ? "只发送要求和字段键，不发送样本。"
+                        : "Sends instructions and field keys without a sample."}
+                  {zh ? " 请求可能计费。" : " Charges may apply."}
+                </span>
+                {recoverable && (
+                  <button
+                    className="inline-action"
+                    type="button"
+                    disabled={aiGenerating}
+                    onClick={() => void handleGenerateSchema(true)}
+                  >
+                    {zh ? "找回上次草稿" : "Restore last draft"}
+                  </button>
+                )}
+              </div>
+            )}
             <div className="ai-gen-submit-row">
               {!IS_DEMO_MODE && !sampleDocId && !aiPrompt.trim() ? (
                 <span className="ai-gen-hint">{t("schema.ai.needInputHint")}</span>
@@ -1660,11 +1935,7 @@ export function SchemaModal({
                       <span className="spinner" aria-hidden="true" />
                       {t("schema.ai.generating")}
                     </span>
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-cancel"
-                      onClick={abortAiGeneration}
-                    >
+                    <button type="button" className="btn btn-sm btn-cancel" onClick={abortAiGeneration}>
                       {t("schema.ai.cancelBtn")}
                     </button>
                   </>
@@ -1693,18 +1964,71 @@ export function SchemaModal({
                       {t("schema.ai.draftMeta", { model: aiDraft.model, ms: aiDraft.generateMs })}
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-ghost"
-                    onClick={() => setAiDraft(null)}
-                  >
+                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => setAiDraft(null)}>
                     {t("schema.ai.discard")}
                   </button>
                 </div>
 
+                {aiDraft.structure && (
+                  <div className="design-summary">
+                    <strong>{levelNames[aiDraft.structure]}</strong>
+                    {aiDraft.estimate != null && (
+                      <span>
+                        {" "}
+                        · {zh ? "预计 " + aiDraft.estimate + " 行" : "About " + aiDraft.estimate + " rows"}
+                      </span>
+                    )}
+                    {aiDraft.reasons?.map((reason, i) => (
+                      <p key={i}>{reason}</p>
+                    ))}
+                    {!!aiDraft.preview?.length && (
+                      <details>
+                        <summary>
+                          {zh ? "查看样本值" : "View sample values"} · {aiDraft.preview.length}
+                        </summary>
+                        <div className="sample-scroll">
+                          <table className="record-table">
+                            <thead>
+                              <tr>
+                                {aiDraft.items
+                                  .filter((item) => aiDraft.structure === "single" || item.detail)
+                                  .map((item) => (
+                                    <th key={item.key}>{item.label}</th>
+                                  ))}
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {aiDraft.preview.map((row, i) => (
+                                <tr key={i}>
+                                  {aiDraft.items
+                                    .filter((item) => aiDraft.structure === "single" || item.detail)
+                                    .map((item) => (
+                                      <td key={item.key}>{row[item.key] ?? "—"}</td>
+                                    ))}
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </details>
+                    )}
+                  </div>
+                )}
                 {aiDraft.warnings.map((w, idx) => (
                   <div key={`${w.code}-${idx}`} className="doc-warning">
-                    ⚠ {warn(w)}
+                    {w.code === "FIELD_LIMIT"
+                      ? zh
+                        ? "已达到字段数上限，请手动补充其余字段。"
+                        : "Field limit reached. Add missing fields manually."
+                      : w.code === "STRUCTURE_UNCERTAIN"
+                        ? zh
+                          ? "结构待确认，请按样本核实。"
+                          : "Check the structure against the sample."
+                        : w.code === "SAMPLE_TRUNCATED"
+                          ? zh
+                            ? "仅使用部分样本，请核实表头和末行。"
+                            : "Only part of the sample was used. Check the headings and last row."
+                          : warn(w)}
                   </div>
                 ))}
 
@@ -1720,9 +2044,7 @@ export function SchemaModal({
                       maxLength={60}
                       value={aiDraft.editedName}
                       onChange={(e) =>
-                        setAiDraft((prev) =>
-                          prev ? { ...prev, editedName: e.target.value } : null,
-                        )
+                        setAiDraft((prev) => (prev ? { ...prev, editedName: e.target.value } : null))
                       }
                     />
                   </div>
@@ -1756,7 +2078,11 @@ export function SchemaModal({
                   {aiDraft.items.map((item) => (
                     <div
                       key={item.id}
-                      className={`ai-draft-row${item.checked ? "" : " is-unchecked"}`}
+                      className={
+                        "ai-draft-row" +
+                        (aiDraft.structure === "master_detail" ? " with-level" : "") +
+                        (item.checked ? "" : " is-unchecked")
+                      }
                     >
                       <input
                         type="checkbox"
@@ -1773,13 +2099,22 @@ export function SchemaModal({
                         aria-label={t("schema.labelAria")}
                         onChange={(e) => updateAiCandidate(item.id, { label: e.target.value })}
                       />
+                      {aiDraft.structure === "master_detail" && (
+                        <select
+                          className="modal-input"
+                          value={item.detail ? "row" : "main"}
+                          aria-label={item.label + (zh ? "所属层级" : " level")}
+                          onChange={(e) => updateAiCandidate(item.id, { detail: e.target.value === "row" })}
+                        >
+                          <option value="main">{zh ? "基本信息" : "Main"}</option>
+                          <option value="row">{zh ? "明细" : "Detail"}</option>
+                        </select>
+                      )}
                       <select
                         className="modal-input"
                         value={item.type}
                         aria-label={t("schema.typeAria")}
-                        onChange={(e) =>
-                          updateAiCandidate(item.id, { type: e.target.value as FieldType })
-                        }
+                        onChange={(e) => updateAiCandidate(item.id, { type: e.target.value as FieldType })}
                       >
                         {FIELD_TYPES.map((ft) => (
                           <option key={ft} value={ft}>
@@ -1841,11 +2176,55 @@ export function SchemaModal({
           </div>
         </details>
 
+        {savedDraft?.template.id === editingTemplateId &&
+          !dirtyMap[editingTemplateId] &&
+          sampleDocs.some((d) => d.doc_id === savedDraft.sample) && (
+            <div className="design-ready">
+              <span>
+                {zh ? "已保存模板，样本原有结果已保留。" : "Template saved. Existing results are unchanged."}
+              </span>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => onPreview(savedDraft.sample, savedDraft.template)}
+              >
+                {zh ? "在样本上预览提取…" : "Preview on sample…"}
+              </button>
+            </div>
+          )}
+        {v2 && (
+          <div className="structure-tools">
+            <label>
+              {zh ? "结果形式" : "Structure"}
+              <select
+                className="select-control select-compact"
+                value={structure}
+                onChange={(e) => selectStructure(e.target.value as Structure)}
+              >
+                <option value="single">{zh ? "一份一行" : "One per document"}</option>
+                <option value="records">{zh ? "每条一行" : "One per record"}</option>
+                <option value="master_detail">{zh ? "基本信息和明细" : "Main and details"}</option>
+              </select>
+            </label>
+            {structure === "master_detail" && (
+              <span>{zh ? "每层至少一个字段" : "Add at least one field to each level"}</span>
+            )}
+          </div>
+        )}
+        {v2 && currentTemplate && (
+          <TemplateRules
+            key={editingTemplateId}
+            structure={structure}
+            rows={rows}
+            value={rules[editingTemplateId] ?? settingsFor(currentTemplate, structure)}
+            change={(value) => {
+              setRules((prev) => ({ ...prev, [editingTemplateId]: value }));
+              setDirtyMap((prev) => ({ ...prev, [editingTemplateId]: true }));
+            }}
+          />
+        )}
         <p className="modal-desc">{t("schema.desc")}</p>
-        <div
-          ref={listRef}
-          className={`schema-editor-list${dragState ? " is-reordering" : ""}`}
-        >
+        <div ref={listRef} className={`schema-editor-list${dragState ? " is-reordering" : ""}`}>
           {rows.map((row, index) => {
             const isDragging = dragState?.id === row.id;
             let translateY = 0;
@@ -1865,6 +2244,8 @@ export function SchemaModal({
             const dragLabel = row.label.trim() || t("schema.dragFallbackLabel");
             const rowClass = [
               "schema-edit-row",
+              v2 ? "v2-row" : "",
+              structure === "master_detail" ? "with-level" : "",
               isDragging ? "is-dragging" : dragState ? "is-drag-shift" : "",
             ]
               .filter(Boolean)
@@ -1902,6 +2283,17 @@ export function SchemaModal({
                     <circle cx="10.5" cy="12.5" r="1.3" />
                   </svg>
                 </button>
+                {structure === "master_detail" && (
+                  <select
+                    className="select-control select-compact"
+                    aria-label={zh ? "所属层级" : "Field level"}
+                    value={row.detail ? "detail" : "main"}
+                    onChange={(e) => updateRow(row.id, { detail: e.target.value === "detail" })}
+                  >
+                    <option value="main">{zh ? "基本" : "Main"}</option>
+                    <option value="detail">{zh ? "明细" : "Detail"}</option>
+                  </select>
+                )}
                 <input
                   ref={(el) => {
                     if (el) labelInputRefs.current.set(row.id, el);
@@ -1934,6 +2326,16 @@ export function SchemaModal({
                   aria-label={t("schema.descAria")}
                   onChange={(e) => updateRow(row.id, { desc: e.target.value })}
                 />
+                {v2 && (
+                  <label className="required-toggle">
+                    <input
+                      type="checkbox"
+                      checked={!!row.required}
+                      onChange={(e) => updateRow(row.id, { required: e.target.checked })}
+                    />
+                    {zh ? "必填" : "Required"}
+                  </label>
+                )}
                 <button
                   type="button"
                   className="icon-btn"
@@ -1963,11 +2365,7 @@ export function SchemaModal({
             <button type="button" className="btn" onClick={() => setConfirmDeleteTpl(null)}>
               {t("modal.cancel")}
             </button>
-            <button
-              type="button"
-              className="btn btn-cancel"
-              onClick={handleConfirmDeleteTemplate}
-            >
+            <button type="button" className="btn btn-cancel" onClick={handleConfirmDeleteTemplate}>
               {t("schema.tpl.deleteConfirmBtn")}
             </button>
           </div>
@@ -1976,11 +2374,15 @@ export function SchemaModal({
         <p className="modal-desc">
           {confirmDeleteTpl
             ? deleteConfirmDocCount > 0
-              ? t("schema.tpl.deleteConfirmWithDocs", {
-                  name: lang === "en" ? confirmDeleteTpl.name_en : confirmDeleteTpl.name,
-                  n: deleteConfirmDocCount,
-                  fallback: deleteFallbackTemplateName,
-                })
+              ? v2
+                ? zh
+                  ? "删除模板后，" + deleteConfirmDocCount + " 份文档将保留原模板快照和校对结果。"
+                  : "Delete template and keep snapshots for " + deleteConfirmDocCount + " linked documents?"
+                : t("schema.tpl.deleteConfirmWithDocs", {
+                    name: lang === "en" ? confirmDeleteTpl.name_en : confirmDeleteTpl.name,
+                    n: deleteConfirmDocCount,
+                    fallback: deleteFallbackTemplateName,
+                  })
               : t("schema.tpl.deleteConfirmDesc", {
                   name: lang === "en" ? confirmDeleteTpl.name_en : confirmDeleteTpl.name,
                 })

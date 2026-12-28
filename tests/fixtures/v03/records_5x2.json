@@ -1,0 +1,36 @@
+{
+  "template": {
+    "name":"订单列表", "name_en":"Orders", "structure":"records", "schema":[],
+    "row_schema":[
+      {"key":"order_no","label":"订单号","type":"String","desc":"保留前导零","required":true},
+      {"key":"placed_at","label":"下单时间","type":"String","desc":"保留日期与时分"},
+      {"key":"qty","label":"数量","type":"Number","desc":"空格不要填零"},
+      {"key":"amount","label":"金额","type":"Number","desc":"本笔金额","required":true}
+    ],
+    "row_key":["order_no"], "default_method":"fixed", "checks":[],
+    "regions":[{
+      "id":"orders","kind":"table","scope":"table","page_rule":"each","bbox":[0,0,1,1],
+      "header":["订单号","下单时间","数量","金额"],"row_start_key":"order_no",
+      "line_height":0.152,"stop_labels":["合计"],"continuation":"repeat_header",
+      "columns":[
+        {"key":"order_no","header_center":0.073333333,"x":[0,0.166666667]},
+        {"key":"placed_at","header_center":0.303333333,"x":[0.166666667,0.516666667]},
+        {"key":"qty","header_center":0.581666667,"x":[0.516666667,0.618333333]},
+        {"key":"amount","header_center":0.655,"x":[0.618333333,1]}
+      ]
+    }]
+  },
+  "ids":["B1","B2"],
+  "fields":[],
+  "rows":[
+    ["0007","2026-12-15 10:25",10,20],
+    ["0008","2026-12-15 10:26",1,399],
+    ["0009","2026-12-16 10:27",null,90],
+    ["0010","2026-12-17 10:28",20,399],
+    ["0011","2026-12-19 10:29",1,18]
+  ],
+  "column_pixels":[0,100,310,371,600],
+  "size":[600,250],
+  "line_tops":[22,60,98,136,174,212],
+  "expected_total":1852
+}

@@ -1,0 +1,41 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>CiteGrid · Local workspace checks</title>
+<style>
+  * { box-sizing:border-box; }
+  body { margin:0; background:#e8ebef; font:14px system-ui; color:#131820; }
+  header { display:flex; align-items:center; gap:16px; padding:8px 16px; height:58px; }
+  main { display:flex; justify-content:center; height:calc(100vh - 58px); }
+  iframe { display:block; width:100%; height:100%; border:0; }
+  body:has(#phone:checked) iframe { width:390px; }
+  body:has(#tablet:checked) iframe { width:768px; }
+  body:has(#laptop:checked) iframe { width:1340px; }
+  #source { padding:8px 22px; border:1px dashed #465b87; background:white; cursor:grab; border-radius:6px; }
+  label { white-space:nowrap; }
+</style>
+<header>
+  <label><input type="radio" name="width" checked>Full</label>
+  <label><input type="radio" name="width" id="laptop">1340</label>
+  <label><input type="radio" name="width" id="tablet">768</label>
+  <label><input type="radio" name="width" id="phone">390</label>
+  <input id="files" type="file" multiple aria-label="Choose local files for manual drag">
+  <div draggable="true" id="source">Drag selected files</div>
+  <output id="debug">Ready</output>
+</header>
+<main><iframe title="CiteGrid" src="../"></iframe></main>
+<script>
+  // This manual test surface only supplies the user-selected files as a drag
+  // source. It never reads the frame, dispatches events, or submits a request.
+  const debug = document.getElementById("debug");
+  const files = document.getElementById("files");
+  const source = document.getElementById("source");
+  files.addEventListener("change", () => source.textContent = "Drag " + files.files.length + " selected files");
+  source.addEventListener("dragstart", e => {
+    if (!files.files.length) return e.preventDefault();
+    e.dataTransfer.clearData();
+    e.dataTransfer.effectAllowed = "copy";
+    for (const file of files.files) e.dataTransfer.items.add(file);
+    debug.textContent="Started " + e.dataTransfer.types + " · " + e.dataTransfer.files.length;
+  });
+  source.addEventListener("dragend",e=>debug.textContent+=" · "+e.dataTransfer.dropEffect);
+</script>

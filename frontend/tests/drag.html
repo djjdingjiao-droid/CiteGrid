@@ -1,0 +1,66 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>CiteGrid · Local drop checks</title>
+<style>
+  #testbar { display:flex; align-items:center; gap:12px; padding:8px 16px; height:58px; background:#e8ebef; font:13px system-ui; color:#131820; flex-wrap:nowrap; overflow:hidden; }
+  #source { padding:6px 18px; border:1px dashed #465b87; background:white; cursor:grab; border-radius:6px; white-space:nowrap; }
+  #root .app-shell { height:calc(100dvh - 58px); }
+  #log { font:11px ui-monospace, monospace; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:720px; }
+</style>
+<div id="testbar">
+  <input id="files" type="file" multiple aria-label="Choose local files for manual drag">
+  <button id="sample" type="button">Use sample PNG</button>
+  <div draggable="true" id="source">Drag sample</div>
+  <output id="log">Ready</output><output id="over">over: -</output>
+</div>
+<div id="root"></div>
+<script type="module" src="../src/main.tsx"></script>
+<script>
+  // Manual-only drag source: the same page also mounts the real workspace.
+  const files = document.getElementById("files");
+  const source = document.getElementById("source");
+  const log = document.getElementById("log");
+  const over = document.getElementById("over");
+  let picked = [];
+  const say = (text) => { log.textContent = text; log.title = text; };
+  const describe = (dt) => {
+    if (!dt) return "no-dt";
+    let items = [];
+    try { items = Array.from(dt.items || []).map((i) => i.kind + ":" + (i.type || "?")); } catch (e) { items = ["err"]; }
+    return "types=" + Array.from(dt.types || []) + " files=" + (dt.files ? dt.files.length : "?") + " items=[" + items.join(",") + "]";
+  };
+  files.addEventListener("change", () => { picked = Array.from(files.files); source.textContent = "Drag " + picked.length + " files"; });
+  document.getElementById("sample").addEventListener("click", async () => {
+    const blob = await (await fetch("../demo/orders.png")).blob();
+    picked = [new File([blob], "orders.png", { type: "image/png" })];
+    source.textContent = "Drag sample (" + picked[0].size + " B)";
+    say("sample ready " + picked[0].size);
+  });
+  source.addEventListener("dragstart", (e) => {
+    if (!picked.length) return e.preventDefault();
+    e.dataTransfer.effectAllowed = "copy";
+    e.dataTransfer.setData("text/plain", "CiteGrid · Selected local files");
+    for (const file of picked) e.dataTransfer.items.add(file);
+    say("START " + describe(e.dataTransfer));
+  });
+  source.addEventListener("dragend", (e) => say("END " + e.dataTransfer.dropEffect + " " + describe(e.dataTransfer)));
+  for (const name of ["dragenter", "dragover", "dragleave", "drop"]) {
+    window.addEventListener(name, (e) => {
+      if (name === "dragover" && e.defaultPrevented) {
+        // still log the first accepted over event
+      }
+      const target = e.target && e.target.tagName ? e.target.tagName + (e.target.id ? "#" + e.target.id : "") : "?";
+      const line = name.toUpperCase() + " " + describe(e.dataTransfer) + " prevented=" + e.defaultPrevented + " target=" + target;
+      if (name === "dragover") { over.textContent = line; }
+      else say(line);
+      if (name === "drop") {
+        try {
+          window.__lastDrop = Array.from(e.dataTransfer.files).map((f) => f.name + ":" + f.size).join(",");
+          say(line + " DROPFILES=" + window.__lastDrop);
+        } catch (err) { say(line + " DROP-ERR " + err); }
+      }
+    }, true);
+  }
+  window.addEventListener("error", (e) => say("ERROR " + e.message + " @" + e.filename + ":" + e.lineno));
+  window.addEventListener("unhandledrejection", (e) => say("REJECT " + (e.reason && (e.reason.stack || e.reason.message || e.reason))));
+</script>

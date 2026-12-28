@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parent.parent
 FRONTEND_DIR = ROOT / "frontend"
@@ -14,44 +15,46 @@ DIST_DIR = FRONTEND_DIR / "dist"
 STATIC_DIR = ROOT / "backend" / "citegrid" / "static"
 
 
-def _clear_static_dir(static_dir: Path) -> None:
-    static_dir.mkdir(parents=True, exist_ok=True)
-    for item in static_dir.iterdir():
-        if item.name == ".gitkeep":
-            continue
-        if item.is_dir():
-            shutil.rmtree(item)
-        else:
-            item.unlink()
-
-
 def sync_dist_to_static(include_demo: bool = False) -> tuple[int, int]:
-    """Copy frontend/dist into backend/citegrid/static/, returning (file_count, total_bytes)."""
-    if not (DIST_DIR / "index.html").is_file():
-        raise FileNotFoundError(
-            f"未找到前端构建产物：{DIST_DIR / 'index.html'}。请先执行 npm run build。"
-        )
+    """Stage a local build first. Leave the current frontend intact if a copy fails."""
+    index = DIST_DIR / "index.html"
+    if not index.is_file():
+        raise FileNotFoundError(f"未找到前端构建产物 {index}，请先执行 npm run build。")
+    if 'data-citegrid="local"' not in index.read_text(encoding="utf-8"):
+        raise ValueError("需要本地版前端。请关闭 VITE_DEMO_MODE 并重新构建。")
+    if not any((DIST_DIR / "assets").glob("pdf.worker*.mjs")):
+        raise ValueError("缺少 PDF 渲染组件，请重新构建前端。")
+    if any((DIST_DIR / "assets").glob("demo*.js")):
+        raise ValueError("构建中含演示数据脚本，请清理构建目录并重新构建本地版。")
 
-    _clear_static_dir(STATIC_DIR)
     file_count = 0
     total_bytes = 0
-
-    for src in DIST_DIR.rglob("*"):
-        if not src.is_file():
-            continue
-        rel = src.relative_to(DIST_DIR)
-        if not include_demo and rel.parts and rel.parts[0] == "demo":
-            continue
-        dst = STATIC_DIR / rel
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(src, dst)
-        file_count += 1
-        total_bytes += src.stat().st_size
-
-    gitkeep = STATIC_DIR / ".gitkeep"
-    if not gitkeep.exists():
-        gitkeep.touch()
-
+    with tempfile.TemporaryDirectory(dir=STATIC_DIR.parent, prefix=".citegrid-build-") as stage:
+        staged = Path(stage) / "next"
+        old = Path(stage) / "previous"
+        staged.mkdir()
+        for src in DIST_DIR.rglob("*"):
+            if src.is_symlink():
+                raise ValueError("前端构建目录含符号链接，请使用干净的构建。")
+            if not src.is_file():
+                continue
+            rel = src.relative_to(DIST_DIR)
+            if not include_demo and rel.parts[0] == "demo":
+                continue
+            dst = staged / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+            file_count += 1
+            total_bytes += src.stat().st_size
+        (staged / ".gitkeep").touch()
+        if STATIC_DIR.exists():
+            STATIC_DIR.rename(old)
+        try:
+            staged.rename(STATIC_DIR)
+        except OSError:
+            if old.exists():
+                old.rename(STATIC_DIR)
+            raise
     return file_count, total_bytes
 
 
@@ -74,7 +77,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--include-demo",
         action="store_true",
-        help="Include frontend/dist/demo/ sample PDFs in the wheel static directory.",
+        help="Include frontend/dist/demo/ sample documents in the wheel static directory.",
     )
     args = parser.parse_args(argv)
 

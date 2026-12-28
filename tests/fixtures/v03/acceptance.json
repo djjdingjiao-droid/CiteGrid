@@ -1,0 +1,12 @@
+{
+  "version":1,
+  "calibration":{"sets":["S2","S4","S9"],"order_gap_px":[4,6,8,12,20]},
+  "evaluation":{
+    "screens":{"count":30,"layout":"wide 1920x1080","rows_per_page":6,"languages":["zh","en"]},
+    "scans":{"count":10,"layout":"invoice 612x792pt","rows_per_page":1},
+    "long":{"count":5,"layout":"1440x18000","rows_per_page":180},
+    "mixed":{"count":5,"layout":"native title and embedded table","rows_per_page":4}
+  },
+  "value_rules":{"order":"zero-padded 8 digits starting at 00070001 + 1000*documentIndex + rowIndex","date":"2026-12-01 through 2026-12-28 by rowIndex","amount":"[20,399,90,399,18,198][rowIndex % 6], two decimals"},
+  "thresholds":{"screen_cer":0.02,"screen_id_date_amount_each":0.95,"precision":0.95,"recall":0.95,"geometry_px":1,"overlay_css_px":2,"warm_samples":30,"p95_s":5}
+}

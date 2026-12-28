@@ -1,8 +1,9 @@
 import { useI18n } from "../i18n";
 import { Icon } from "./Icon";
 
-export function ImportPrompt({ onImport }: { onImport: () => void }) {
-  const { t } = useI18n();
+export function ImportPrompt({ onImport, images }: { onImport: () => void;images?:boolean }) {
+  const { t,lang } = useI18n();
+  const zh=lang==="zh";
   return (
     <div className="import-prompt">
       <svg className="import-illustration" viewBox="0 0 200 148" fill="none" aria-hidden="true">
@@ -23,9 +24,9 @@ export function ImportPrompt({ onImport }: { onImport: () => void }) {
           <circle cx="99" cy="63" r="2.5" fill="var(--accent)" />
         </g>
       </svg>
-      <h2>{t("pdf.empty")}</h2>
-      <p>{t("pdf.dropHint")}</p>
-      <button className="btn btn-primary" onClick={onImport}><Icon name="upload" />{t("pdf.choose")}</button>
+      <h2>{images?(zh?"从文档开始":"Start with a document"):t("pdf.empty")}</h2>
+      <p>{images?(zh?"拖入 PDF 或图片，也可直接粘贴截图":"Drop PDFs or images here, or paste a screenshot."):t("pdf.dropHint")}</p>
+      <button className="btn btn-primary" onClick={onImport}><Icon name="upload" />{images?(zh?"导入文档":"Import documents"):t("pdf.choose")}</button>
     </div>
   );
 }

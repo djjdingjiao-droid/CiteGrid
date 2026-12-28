@@ -753,3 +753,114 @@ async def extract_document_fields(
         warnings=warnings,
         fields=fields_out,
     )
+
+
+# The v2 transport deliberately issues one non-streaming chat request. In particular,
+# an upstream timeout or unsupported response_format must not replay document text.
+def prompt_json(data: Any) -> str:
+    return json.dumps(data, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+
+
+def _invalid_output():
+    return CiteGridError(502, "LLM_UPSTREAM_ERROR", "未收到有效的结构化结果，请检查模型和上下文长度")
+
+
+def _decode_object(content: str) -> dict:
+    """Do not turn a nested object inside a truncated response into a successful row."""
+
+    def distinct(pairs):
+        out = {}
+        for k, v in pairs:
+            if k in out:
+                raise ValueError("Duplicate key")
+            out[k] = v
+        return out
+
+    def invalid_number(_):
+        raise ValueError("Invalid number")
+
+    if not isinstance(content, str):
+        raise _invalid_output()
+    raw = _THINK_BLOCK_RE.sub("", content).strip()
+    match = _CODE_FENCE_RE.fullmatch(raw)
+    if match:
+        raw = match[1].strip()
+    try:
+        data = json.loads(raw, object_pairs_hook=distinct, parse_constant=invalid_number)
+        if not isinstance(data, dict) or not data:
+            raise _invalid_output()
+        # JSON may contain lone UTF-16 surrogates or an overflowed exponent.
+        prompt_json(data).encode()
+        return data
+    except (ValueError, RecursionError, UnicodeError):
+        raise _invalid_output() from None
+
+
+def _chat_address(config: LLMConfig) -> tuple[str, str]:
+    base, key = resolve_llm_credentials(config)
+    try:
+        url = httpx.URL(base)
+        if (
+            not url.is_absolute_url
+            or url.scheme not in ("http", "https")
+            or not url.host
+            or url.userinfo
+            or url.query
+            or url.fragment
+            or any(c in base for c in "\\\t\r\n")
+            or any(ord(c) < 32 for c in key)
+        ):
+            raise ValueError()
+    except (ValueError, httpx.InvalidURL):
+        raise CiteGridError(422, "INVALID_LLM_CONFIG", "请检查模型地址，密钥需单独填写") from None
+    return base.rstrip("/") + "/chat/completions", key
+
+
+async def _chat_once(config: LLMConfig, system: str, user: str, timeout: float) -> tuple[dict, bool]:
+    url, key = _chat_address(config)
+    body = dict(
+        model=config.model,
+        stream=False,
+        messages=[dict(role="system", content=system), dict(role="user", content=user)],
+    )
+    headers = {"Authorization": "Bearer " + key, "Accept-Encoding": "identity"}
+    # Match the v1 loopback Ollama convention, without sending any other provider's key.
+    async with httpx.AsyncClient(timeout=timeout, trust_env=False, follow_redirects=False) as client:
+        async with client.stream("POST", url, headers=headers, json=body) as response:
+            if response.status_code in (401, 403):
+                raise CiteGridError(502, "LLM_AUTH_FAILED", "模型认证失败，请检查地址、密钥和模型权限")
+            if response.status_code == 429:
+                raise CiteGridError(429, "LLM_RATE_LIMITED", "模型服务限流或额度不足，请稍后手动重试")
+            if not response.is_success or response.headers.get("content-encoding", "identity") != "identity":
+                raise CiteGridError(502, "LLM_UPSTREAM_ERROR", "模型请求未成功，请检查接口地址和模型名称")
+            data = bytearray()
+            async for chunk in response.aiter_bytes():
+                if len(data) + len(chunk) > 8 * 1024 * 1024:
+                    raise _invalid_output()
+                data.extend(chunk)
+    try:
+        choice = json.loads(data)["choices"][0]
+        limited = choice.get("finish_reason") in ("length", "max_tokens")
+        if choice.get("finish_reason") not in (None, "stop", "length", "max_tokens"):
+            raise _invalid_output()
+        try:
+            return _decode_object(choice["message"]["content"]), limited
+        except CiteGridError:
+            if limited:
+                return {}, True
+            raise
+    except (AttributeError, TypeError, KeyError, IndexError, RecursionError, ValueError):
+        raise _invalid_output() from None
+
+
+async def structured_request(service, config: LLMConfig, system: str, user: str, timeout: float, job=None):
+    """Bound concurrency across previews, whole documents, individual cells and schema drafts."""
+    try:
+        async with service.model_slots:
+            if job:
+                job.check()
+            return await asyncio.wait_for(_chat_once(config, system, user, timeout), timeout)
+    except (asyncio.TimeoutError, httpx.TimeoutException):
+        raise CiteGridError(504, "LLM_TIMEOUT", "模型请求超时，未自动重试，已发出的请求可能计费") from None
+    except (httpx.HTTPError, httpx.InvalidURL, UnicodeError):
+        raise CiteGridError(502, "LLM_UPSTREAM_ERROR", "无法连接模型，请检查网络和模型配置") from None

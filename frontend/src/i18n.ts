@@ -5,6 +5,11 @@ import type { Lang, Warning } from "./types";
 export const LANG_STORAGE_KEY = "citegrid_lang";
 export const GITHUB_URL = "https://github.com/djjdingjiao-droid/CiteGrid";
 
+/** Regular English count nouns used in compact summaries. */
+export function enCount(n: number, noun: string) {
+  return n+" "+noun+(n===1?"":"s");
+}
+
 type Entry = { zh: string; en: string };
 
 const dict = {
@@ -14,7 +19,7 @@ const dict = {
   "pdf.choose": { zh: "选择 PDF 文件", en: "Choose PDF files" },
   "data.preview": { zh: "{name} · {n} 个字段", en: "{name} · {n} fields" },
   "data.preview.edit": { zh: "编辑字段", en: "Edit fields" },
-  "data.preview.hint": { zh: "提取后，点击字段即可查看原文出处。", en: "After extraction, select a field to see its source in the PDF." },
+  "data.preview.hint": { zh: "提取后，点击字段即可查看原文出处。", en: "After extraction, select a field to see its source." },
 
   // 顶栏
   "app.name": { zh: "CiteGrid", en: "CiteGrid" },
@@ -75,7 +80,7 @@ const dict = {
   "schema.updated": { zh: "✓ Schema 已更新（共 {n} 个字段）", en: "✓ Schema updated ({n} fields)" },
   "schema.resetDone": { zh: "↺ 已恢复当前模板默认 Schema", en: "↺ Reset schema to template default" },
   "schema.tpl.new": { zh: "＋ 新建模板", en: "+ New template" },
-  "schema.tpl.newTitle": { zh: "新建自定义模板并展开 AI 字段生成面板", en: "Create a custom template and open AI field generator" },
+  "schema.tpl.newTitle": { zh: "从样本或要求新建模板", en: "Create a template from a sample or instructions" },
   "schema.tpl.import": { zh: "导入 JSON", en: "Import JSON" },
   "schema.tpl.importTitle": { zh: "从 .citegrid-schema.json 导入单套模板", en: "Import a template from .citegrid-schema.json" },
   "schema.tpl.defaultName": { zh: "自定义模板 {n}", en: "Custom Template {n}" },
@@ -113,10 +118,10 @@ const dict = {
     en: "Deleted “{name}”; {n} document(s) reassigned to “{fallback}”",
   },
   "schema.tpl.createdToast": { zh: "✓ 已创建自定义模板「{name}」（{n} 个字段）", en: "✓ Created custom template “{name}” ({n} fields)" },
-  "schema.ai.title": { zh: "AI 生成字段", en: "AI Generate Fields" },
-  "schema.ai.subtitle": { zh: "根据样本文档或提取要求生成草稿", en: "Draft a schema from a PDF or instructions" },
-  "schema.ai.sampleDoc": { zh: "参考样本 PDF（可选）", en: "Reference sample PDF (optional)" },
-  "schema.ai.noSampleDoc": { zh: "不使用样本 PDF", en: "Do not use sample PDF" },
+  "schema.ai.title": { zh: "按样本或要求建表", en: "Draft from a sample or instructions" },
+  "schema.ai.subtitle": { zh: "根据样本文档或提取要求生成草稿", en: "Review the proposed fields before saving" },
+  "schema.ai.sampleDoc": { zh: "参考样本（可选）", en: "Sample document (optional)" },
+  "schema.ai.noSampleDoc": { zh: "不使用样本", en: "No sample" },
   "schema.ai.docOption": { zh: "{name}（{n} 页）", en: "{name} ({n} pg)" },
   "schema.ai.maxFields": { zh: "目标字段上限", en: "Max fields" },
   "schema.ai.maxFieldsOption": { zh: "{n} 个", en: "{n}" },
@@ -142,15 +147,15 @@ const dict = {
     en: "Extract examinee name, checkup date, medical center, BMI, blood pressure, abnormal findings list, and physician advice",
   },
   "schema.ai.needInputHint": {
-    zh: "请至少选择一份已解析的样本 PDF，或输入提取需求描述",
-    en: "Select a parsed sample PDF or enter an extraction prompt",
+    zh: "请选择已识别的样本，或填写提取要求",
+    en: "Select a readable document or enter extraction instructions",
   },
   "schema.ai.generateBtn": { zh: "生成字段", en: "Generate fields" },
-  "schema.ai.generating": { zh: "AI 正在分析并生成字段…", en: "Generating schema draft…" },
+  "schema.ai.generating": { zh: "正在生成草稿…", en: "Generating schema draft…" },
   "schema.ai.cancelBtn": { zh: "取消", en: "Cancel" },
   "schema.ai.demoBanner": {
-    zh: "离线 Demo：支持一键体验预置 AI 生成草稿；自定义需求生成请本地运行 uvx citegrid",
-    en: "Offline Demo: try instant AI draft presets below, or run uvx citegrid locally for custom generation",
+    zh: "可试用预置草稿。在本地运行 uvx citegrid 可按需建表。",
+    en: "Try a sample draft here. Run uvx citegrid locally to use your own instructions.",
   },
   "schema.ai.demoPresetLease": { zh: "一键体验：租房合同草稿", en: "Try preset: Lease Agreement" },
   "schema.ai.demoPresetPo": { zh: "一键体验：采购订单草稿", en: "Try preset: Purchase Order" },
@@ -178,8 +183,8 @@ const dict = {
   "model.title": { zh: "模型设置", en: "Model settings" },
   "model.privacyTitle": { zh: "数据处理方式", en: "Data handling" },
   "model.privacyDesc": {
-    zh: "PDF 在本机解析。提取或用样本生成字段时，文档文本会发送到所选模型接口。API Key 保存在此浏览器中。",
-    en: "PDFs are parsed locally. Extraction and schema generation with a sample send document text to the selected endpoint. Keys are stored in this browser.",
+    zh: "默认在本机识别文字。智能提取和按要求建表会向所选模型发送相关文字、位置和提取说明。模型密钥保存在此浏览器中。",
+    en: "Text recognition runs locally by default. Smart extraction and template drafting send relevant text, positions and instructions to the selected model. Model keys stay in this browser.",
   },
   "model.presets": { zh: "模型档案", en: "Provider profiles" },
   "model.provider.ollama": { zh: "Ollama", en: "Ollama" },
@@ -249,19 +254,19 @@ const dict = {
   // 本地运行引导弹窗
   "local.title": { zh: "本地一键运行 CiteGrid", en: "Run CiteGrid Locally" },
   "local.desc": {
-    zh: "安装 uv 后，在终端运行以下命令即可启动工作台。PDF 在本机解析，提取时会将文本发送到所选模型。",
-    en: "Install uv and run this command in a terminal. PDFs are parsed locally. Extraction sends text to the selected model.",
+    zh: "安装 uv 后，在终端运行下方命令启动已发布版。试用 v0.3 的图片和框选功能，请按仓库说明从源码运行。",
+    en: "Install uv and run this command for the published version. For v0.3 image import and selection, follow the source setup in the README.",
   },
   "local.copyBtn": { zh: "复制命令", en: "Copy" },
   "local.copiedBtn": { zh: "✓ 已复制", en: "✓ Copied" },
   "local.copied": { zh: "已复制：{cmd}", en: "Copied: {cmd}" },
   "local.bullet1": {
-    zh: "兼容 Ollama（默认 localhost:11434）、DeepSeek、OpenAI、Gemini 等任意 OpenAI 格式接口。",
-    en: "Works with Ollama (default localhost:11434), DeepSeek, OpenAI, Gemini, and any OpenAI-compatible API.",
+    zh: "v0.3 默认在本机识字，框选、固定区域提取与校对均可离线使用。",
+    en: "In v0.3, text recognition runs locally by default. Selection, fixed regions and review work offline.",
   },
   "local.bullet2": {
-    zh: "确定性溯源：PyMuPDF 切分 B1..Bn 文本块 → 模型仅输出字段值与 block_id → 后端反查真实归一化坐标。",
-    en: "Deterministic citations: PyMuPDF splits B1..Bn blocks → LLM returns source_block_ids → backend maps exact bboxes.",
+    zh: "智能提取向所选模型发送相关文字、位置和指令。外部识字需另行确认发送的图片范围。",
+    en: "Smart extraction sends relevant text, positions and instructions to your model. External OCR requires separate confirmation of the image area.",
   },
   "local.bullet3": {
     zh: "MIT 开源免费，前端产物内置于 Python Wheel，支持 .xlsx / .csv / .json 导出。",
@@ -270,13 +275,13 @@ const dict = {
   "local.gotIt": { zh: "知道了", en: "Got it" },
 
   // 离线 Demo 引导条
-  "demo.sideBanner": { zh: "切换示例文档", en: "Sample documents" },
-  "demo.sideAction": { zh: "本地运行，导入自己的 PDF →", en: "Use your PDFs locally →" },
-  "demo.toastUpload": { zh: "当前为离线 Demo 模式，请在本地运行 uvx citegrid 上传私有 PDF", en: "Demo mode uses sample PDFs. Run uvx citegrid locally to upload your own." },
+  "demo.sideBanner": { zh: "预置样例 · 修改仅本页有效", en: "Sample data · session only" },
+  "demo.sideAction": { zh: "在本机使用自己的文档", en: "Use your documents locally" },
+  "demo.toastUpload": { zh: "演示使用预置样例。请在本机运行 uvx citegrid 导入自己的文档。", en: "This demo uses sample data. Run uvx citegrid locally to work with your own documents." },
   "demo.toastExtract": { zh: "当前为离线 Demo 模式（已预置真实解析坐标），本地运行 uvx citegrid 可接入真实 LLM 提取", en: "Demo mode shows pre-extracted citations. Run uvx citegrid locally for live LLM extraction." },
   "demo.toastSchemaGen": {
-    zh: "离线 Demo 可点击预设草稿一键体验；自定义 AI 建表请在本地运行 uvx citegrid",
-    en: "Try the preset drafts above in Demo mode, or run uvx citegrid locally for custom AI schema generation.",
+    zh: "可在演示中试用预置草稿。运行 uvx citegrid 可在本机自定义建表。",
+    en: "Try the preset drafts above in Demo mode, or run uvx citegrid locally for your own templates.",
   },
 
   // 侧栏
@@ -290,7 +295,7 @@ const dict = {
   "side.filterAll": { zh: "全部模板", en: "All templates" },
   "side.filterAria": { zh: "按分类筛选文档", en: "Filter documents by category" },
   "side.filterEmpty": { zh: "「{name}」分类下暂无文档", en: "No documents in “{name}”" },
-  "side.privacy": { zh: "PDF 在本地解析", en: "PDF parsing runs locally" },
+  "side.privacy": { zh: "原件在本地处理", en: "Originals are processed locally" },
   "side.delete": { zh: "删除文档", en: "Remove document" },
   "side.retry": { zh: "重试", en: "Retry" },
   "side.dismiss": { zh: "移除", en: "Dismiss" },
@@ -315,7 +320,7 @@ const dict = {
   "status.error": { zh: "失败", en: "Failed" },
 
   // PDF 区
-  "pdf.aria": { zh: "PDF 视觉溯源视图", en: "PDF citation viewer" },
+  "pdf.aria": { zh: "原文与出处", en: "Document and sources" },
   "pdf.empty": { zh: "拖入 PDF 开始提取", en: "Drop PDFs here to start" },
   "pdf.loading": { zh: "正在加载 PDF…", en: "Loading PDF…" },
   "pdf.loadFailed": { zh: "PDF 渲染失败", en: "Failed to render PDF" },
@@ -326,8 +331,8 @@ const dict = {
   "pdf.focusOnly.title": { zh: "隐藏未选中字段的虚线框，减少视觉干扰", en: "Hide boxes of non-selected fields" },
   "pdf.blockMode": { zh: "文本块", en: "Blocks" },
   "pdf.blockMode.title": {
-    zh: "透视底层 PyMuPDF 切分的确定性 Block-ID (B1..Bn)",
-    en: "Reveal the deterministic PyMuPDF Block-IDs (B1..Bn)",
+    zh: "查看本页文字块及其编号",
+    en: "Show text blocks and their IDs",
   },
   "pdf.zoomOut": { zh: "缩小", en: "Zoom out" },
   "pdf.zoomIn": { zh: "放大", en: "Zoom in" },
@@ -335,11 +340,6 @@ const dict = {
   "pdf.fitWidth.title": { zh: "适应当前视口宽度", en: "Fit to viewport width" },
   "engine.aria": { zh: "解析引擎", en: "Parsing engine" },
   "engine.pymupdf": { zh: "PyMuPDF", en: "PyMuPDF" },
-  "engine.docling": { zh: "Docling · v0.3 Coming Soon", en: "Docling · v0.3 Coming Soon" },
-  "engine.docling.title": {
-    zh: "Docling（扫描件 / 复杂表格）将在 v0.3 提供，敬请期待",
-    en: "Docling (scans / complex tables) is coming in v0.3",
-  },
 
   // 右侧校对台与汇总表
   "data.aria": { zh: "结构化数据校对区", en: "Structured data review" },
@@ -347,10 +347,10 @@ const dict = {
   "data.view.form": { zh: "字段校对", en: "Review" },
   "data.view.grid": { zh: "汇总表", en: "Summary" },
   "data.reextract": { zh: "重新提取", en: "Re-extract" },
-  "data.reextract.title": { zh: "对当前文档重新调用 AI 提取", en: "Re-run AI extraction on this document" },
+  "data.reextract.title": { zh: "重新提取当前文档", en: "Re-extract this document" },
   "data.extractMissing": { zh: "补提 {n} 个新字段", en: "Extract {n} new" },
   "data.extractMissing.title": {
-    zh: "仅对新增/未提取字段调用 AI，保留其他字段与人工校对",
+    zh: "只补提新增或未提取字段，保留其他字段与人工校对",
     en: "Extract only new fields without overwriting existing ones",
   },
   "data.extractUpdates": { zh: "补提 / 更新 {n} 个字段", en: "Sync {n} field(s)" },
@@ -371,13 +371,13 @@ const dict = {
   "data.shortcutHint": { zh: "↑ ↓ 切换字段", en: "↑ ↓ Move between fields" },
   "data.banner.warn": {
     zh: "请对照原文检查标黄字段，核实后点击「确认无误」。",
-    en: "Check highlighted values against the PDF and confirm each one.",
+    en: "Check highlighted values against the source and confirm each one.",
   },
   "data.banner.tip": {
     zh: "点击字段或高亮框，查看对应出处。",
-    en: "Select a field or PDF highlight to locate its match.",
+    en: "Select a field or source highlight to locate its match.",
   },
-  "data.empty.noDoc": { zh: "选择或导入一份 PDF 开始校对", en: "Select or import a PDF to start reviewing" },
+  "data.empty.noDoc": { zh: "选择或导入文档开始校对", en: "Select or import a document to start reviewing" },
   "data.empty.parsing": { zh: "文档解析中，请稍候…", en: "Parsing document, please wait…" },
   "data.empty.extracting": { zh: "正在调用模型提取结构化字段…", en: "Extracting structured fields…" },
   "data.empty.parsed": {
@@ -418,7 +418,7 @@ const dict = {
   "data.field.tuneTypeLabel": { zh: "字段类型", en: "Field type" },
   "data.field.tuneSaveBtn": { zh: "保存并重抽当前字段", en: "Save & re-extract" },
   "data.field.tuneHint": { zh: "⌘↵ 保存并重抽 · Esc 取消", en: "⌘↵ save & re-extract · Esc cancel" },
-  "data.field.placeholderEmpty": { zh: "文档中未找到该字段，可手动补录…", en: "Not found in PDF. Enter manually…" },
+  "data.field.placeholderEmpty": { zh: "文档中未找到该字段，可手动补录…", en: "No value found. Enter manually…" },
   "data.field.placeholderNotExtracted": {
     zh: "新增字段尚未提取，可悬停点 ↻ 提取或手动补录…",
     en: "New field not extracted yet. Click ↻ or enter manually…",
@@ -428,9 +428,9 @@ const dict = {
   "data.field.edited": { zh: "已人工修正", en: "Edited" },
   "data.field.needsReviewPct": { zh: "{pct}% 需复核", en: "{pct}% review" },
   "data.field.confirm": { zh: "✓ 确认无误", en: "✓ Confirm" },
-  "data.field.aiOrig": { zh: "AI 原值：{val}", en: "AI original: {val}" },
+  "data.field.aiOrig": { zh: "原提取值 {val}", en: "Original value {val}" },
   "data.field.emptyVal": { zh: "(空)", en: "(empty)" },
-  "data.field.restore": { zh: "↺ 还原 AI 值", en: "↺ Restore AI" },
+  "data.field.restore": { zh: "还原提取值", en: "Restore original" },
   "data.verify.mark": { zh: "标记已核对", en: "Mark verified" },
   "data.verify.unmark": { zh: "取消核对", en: "Unverify" },
   "data.verify.next": { zh: "通过并下一份", en: "Approve & next" },
@@ -458,8 +458,8 @@ const dict = {
     en: "Updated {changed} field instructions. Sync the remaining {docs} extracted doc(s) in this template?",
   },
   "sync.banner.overwriteEdited": {
-    zh: "同时覆盖已人工修改的单元格",
-    en: "Also overwrite manually edited cells",
+    zh: "同时覆盖手改、指定出处和已确认的值",
+    en: "Also overwrite edited, relinked and confirmed values",
   },
   "sync.banner.batchBtn": { zh: "立即批量补提 ({n} 份)", en: "Batch sync ({n})" },
   "sync.banner.syncOthersBtn": { zh: "一键同步重提其余 {n} 份", en: "Sync remaining {n} doc(s)" },
@@ -491,7 +491,7 @@ const dict = {
   "grid.colMenu.skipEdited": { zh: "重提本列（跳过已人工修改）", en: "Re-extract column (keep edited)" },
   "grid.colMenu.forceAll": { zh: "强制重提本列（全部覆盖）", en: "Force re-extract column (overwrite all)" },
   "grid.statusPending": { zh: "待", en: "…" },
-  "grid.empty": { zh: "暂无文档，导入 PDF 后可在此横向对比。", en: "No documents yet. Import PDFs to compare them here." },
+  "grid.empty": { zh: "导入文档后可在此对比。", en: "Import documents to compare them here." },
 
   // 分割线 & 提示
   "resizer.aria": { zh: "拖拽调整分栏大小", en: "Drag to resize panes" },
@@ -501,7 +501,7 @@ const dict = {
   // Toast 反馈
   "toast.confirmed": { zh: "✓ 已人工确认该字段提取无误", en: "✓ Field confirmed" },
   "toast.restorePending": { zh: "部分文档加载失败，已保留校对记录。刷新页面可重试。", en: "Some PDFs failed to load. Your edits are kept. Reload to retry." },
-  "toast.restored": { zh: "↺ 已恢复 AI 原始提取值", en: "↺ Restored AI original value" },
+  "toast.restored": { zh: "已恢复原提取值", en: "Original value restored" },
   "toast.verified": { zh: "✓ 已标记「{name}」核对完成", en: "✓ Marked “{name}” verified" },
   "toast.unverified": { zh: "已取消已核对标记", en: "Removed verified mark" },
   "toast.nextDoc": { zh: "✓ 已通过，切换至下一份：{name}", en: "✓ Approved, moved to: {name}" },
@@ -559,8 +559,8 @@ const dict = {
   "err.UNSUPPORTED_FILE": { zh: "仅支持 PDF 文件", en: "Only PDF files are supported" },
   "err.PDF_PARSE_FAILED": { zh: "PDF 已损坏或被加密，无法解析", en: "PDF is corrupted or encrypted and cannot be parsed" },
   "err.SCHEMA_GEN_NO_TEXT": {
-    zh: "样本 PDF 无文字层（可能是扫描件），请补充提取需求描述后再生成字段",
-    en: "Sample PDF has no text layer (possibly scanned). Add extraction requirements to generate fields",
+    zh: "样本中没有可读文字，请先识别文字或填写提取要求",
+    en: "Sample has no readable text. Run recognition or enter instructions.",
   },
   "err.LLM_UPSTREAM_ERROR": { zh: "模型接口返回错误，请检查 Key 与地址", en: "The model API returned an error. Check your key and endpoint" },
   "err.LLM_TIMEOUT": { zh: "模型调用超时，请重试", en: "Model request timed out. Please retry" },
@@ -577,10 +577,16 @@ const dict = {
   "err.UNKNOWN": { zh: "未知错误", en: "Unknown error" },
 
   // 警告码
-  "warn.NO_TEXT_LAYER": {
-    zh: "第 {pages} 页未检测到文字层，暂不支持扫描件识别。",
-    en: "No text layer on page {pages}. OCR is unavailable.",
-  },
+  "warn.NO_TEXT_LAYER": {zh:"第 {pages} 页没有原生文字。",en:"Page {pages} has no native text."},
+  "warn.BLANK_PAGE": {zh:"第 {pages} 页为空白页。",en:"Page {pages} is blank."},
+  "warn.CANCELLED": {zh:"第 {pages} 页识别已取消，可以重试。",en:"Recognition on page {pages} was cancelled. You can retry it."},
+  "warn.OCR_NO_TEXT": {zh:"第 {pages} 页未读到文字，请检查页面方向。",en:"No text recognized on page {pages}. Check page orientation."},
+  "warn.DAMAGED_TEXT": {zh:"第 {pages} 页原文可能有乱码，请对照图片。",en:"Page {pages} may have corrupted text. Check the original."},
+  "warn.TEXT_CONFLICT": {zh:"第 {pages} 页同一位置有不同读数。",en:"Text sources disagree on page {pages}."},
+  "warn.OCR_UNAVAILABLE": {zh:"第 {pages} 页识别不可用，请检查本地 OCR 安装。",en:"Cannot read page {pages}. Check your local OCR installation."},
+  "warn.OCR_FAILED": {zh:"第 {pages} 页识别失败，请重试。",en:"Unable to read page {pages}. Retry this page."},
+  "warn.OCR_INVALID_RESPONSE": {zh:"第 {pages} 页识别结果无效，请重试。",en:"Invalid response for page {pages}. Retry this page."},
+  "warn.OCR_TIMEOUT": {zh:"第 {pages} 页识别超时，请缩小范围重试。",en:"Page {pages} timed out. Try a smaller area."},
   "warn.DOC_TRUNCATED": {
     zh: "文档过长，已截断后送入模型，部分内容可能未被提取",
     en: "Document was truncated before being sent to the model; some content may be missed",

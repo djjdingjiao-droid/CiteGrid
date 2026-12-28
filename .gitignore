@@ -14,6 +14,7 @@ dist/
 # Frontend & Bundled Static Assets
 node_modules/
 frontend/dist/
+frontend/dist-demo/
 *.tsbuildinfo
 backend/citegrid/static/*
 !backend/citegrid/static/.gitkeep
@@ -32,3 +33,4 @@ docs/citegrid-*prd*.md
 docs/launch-copy.md
 docs/readme-and-launch-brief.md
 docs/readme-open-questions.md
+docs/review-cn.md

@@ -21,6 +21,8 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from citegrid import __version__
+from citegrid.api_v2 import api_v2
+from citegrid.documents import Documents
 from citegrid.exporter import generate_export_file
 from citegrid.extractor import extract_document_fields, test_llm_connection
 from citegrid.parser import ParsedPdfResult, parse_pdf
@@ -35,6 +37,7 @@ from citegrid.schemas import (
     GenerateSchemaRequest,
     GenerateSchemaResponse,
     ParseResponse,
+    PageDimension,
     SessionDocumentsResponse,
     TemplatesResponse,
     TestLLMRequest,
@@ -69,6 +72,7 @@ class DocumentStore:
         self._docs: dict[str, StoredDocument] = {}
         # Keep all MuPDF work serialized, off the ASGI event loop.
         self._parser = ThreadPoolExecutor(max_workers=1, thread_name_prefix="citegrid-pdf")
+        self.v2 = Documents(self)
 
     async def parse(self, pdf_bytes: bytes) -> ParsedPdfResult:
         return await asyncio.get_running_loop().run_in_executor(self._parser, parse_pdf, pdf_bytes)
@@ -93,7 +97,14 @@ class DocumentStore:
             parsed=parsed,
         )
         self._docs[doc_id] = record
+        self.v2.register_legacy(record)
         return record
+
+    def expose_native(self, doc):
+        """Only PDFs readable in full by the old, text-only client are listed there."""
+        parsed = ParsedPdfResult(len(doc.pages), 0, [PageDimension(page=p.page, width=p.width, height=p.height)
+            for p in doc.pages], [Block.model_validate(b) for p in doc.pages for b in p.blocks], [])
+        self._docs[doc.doc_id] = StoredDocument(doc.doc_id, doc.filename, doc.path, parsed)
 
     def get(self, doc_id: str) -> StoredDocument:
         record = self._docs.get(doc_id)
@@ -105,7 +116,7 @@ class DocumentStore:
         record = self._docs.pop(doc_id, None)
         if record is None:
             raise CiteGridError(404, "DOC_NOT_FOUND", f"文档 {doc_id} 不存在或已删除")
-        record.file_path.unlink(missing_ok=True)
+        self.v2.drop(doc_id)
 
     def cleanup(self) -> None:
         self._parser.shutdown(wait=True, cancel_futures=True)
@@ -138,6 +149,7 @@ def create_app(static_dir: Path | None = None) -> FastAPI:
         finally:
             store: DocumentStore | None = getattr(application.state, "store", None)
             if store is not None:
+                await store.v2.close()
                 store.cleanup()
                 application.state.store = None
 
@@ -158,11 +170,16 @@ def create_app(static_dir: Path | None = None) -> FastAPI:
     async def handle_citegrid_error(_request: Request, exc: CiteGridError) -> JSONResponse:
         return JSONResponse(
             status_code=exc.status_code,
-            content={"error": {"code": exc.code, "message": exc.message}},
+            content={"error": {"code": exc.code, "message": exc.message, **exc.details}},
         )
 
     @application.exception_handler(RequestValidationError)
     async def handle_validation_error(_request: Request, exc: RequestValidationError) -> JSONResponse:
+        if _request.url.path.startswith("/api/v2/"):
+            # Never include request values, credential keys or validation context in the reply.
+            return JSONResponse(status_code=422, content={
+                "error": {"code": "INVALID_REQUEST", "message": "请检查请求结构、字段类型和坐标范围"}
+            })
         details = []
         for err in exc.errors():
             loc = ".".join(str(part) for part in err.get("loc", []) if part != "body")
@@ -313,6 +330,8 @@ def create_app(static_dir: Path | None = None) -> FastAPI:
                 "Content-Disposition": f'attachment; filename="{download_filename}"',
             },
         )
+
+    application.include_router(api_v2(get_store, _get_max_upload_bytes))
 
     # Serve bundled frontend static files when present (Phase 4 wheel packaging)
     resolved_static_dir = static_dir if static_dir is not None else Path(__file__).resolve().parent / "static"

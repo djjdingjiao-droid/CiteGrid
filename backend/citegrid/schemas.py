@@ -16,11 +16,12 @@ FieldScalarOrList = str | int | float | list[str] | None
 class CiteGridError(Exception):
     """Domain exception rendered in the unified `{ "error": { "code", "message" } }` contract."""
 
-    def __init__(self, status_code: int, code: str, message: str) -> None:
+    def __init__(self, status_code: int, code: str, message: str, **details: Any) -> None:
         super().__init__(message)
         self.status_code = status_code
         self.code = code
         self.message = message
+        self.details = details
 
 
 class ErrorDetail(BaseModel):
@@ -422,6 +423,20 @@ class ExportDocument(BaseModel):
 
 class ExportRequest(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
+
+    @model_validator(mode="before")
+    @classmethod
+    def reject_v2_levels(cls, raw):
+        if not isinstance(raw, dict):
+            return raw
+        docs = raw.get("documents")
+        for item in [raw, *(docs if isinstance(docs, list) else [])]:
+            if not isinstance(item, dict):
+                continue
+            if ("rows" in item or "row_schema" in item or item.get("structure") in ("records", "master_detail")
+                    or item.get("version") == 2 or "template_snapshot" in item):
+                raise CiteGridError(422, "INCOMPATIBLE_STRUCTURE", "请使用新版导出接口，避免丢失明细")
+        return raw
 
     format: ExportFormat
     lang: Lang = "zh"

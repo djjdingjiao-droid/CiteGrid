@@ -1,0 +1,176 @@
+{
+  "system": "Mac17,3 / Apple M5 / 16 GiB",
+  "fixture": "tests/fixtures/v03/acceptance.json",
+  "ocr": {
+    "platform": "macOS-26.5-arm64-arm-64bit-Mach-O",
+    "machine": "arm64",
+    "python": "3.13.18",
+    "packages": {
+      "rapidocr": "3.10.1",
+      "onnxruntime": "1.32.0",
+      "opencv-python-headless": "5.1.0.95",
+      "pillow": "13.0.0",
+      "pymupdf": "2.3"
+    },
+    "cold": {
+      "id": "screens-00",
+      "seconds": 1.1122,
+      "preview_s": 0.0456,
+      "status": "succeeded",
+      "order_no": 6,
+      "date": 6,
+      "amount": 6,
+      "rows": 6,
+      "blocks": 29,
+      "edits": 0,
+      "chars": 163,
+      "edits_spaces": 0,
+      "chars_spaces": 191,
+      "misses": []
+    },
+    "screens": {
+      "n": 30,
+      "order_no": 180,
+      "date": 180,
+      "amount": 180,
+      "rows": 180,
+      "edits": 0,
+      "chars": 5130,
+      "edits_spaces": 0,
+      "chars_spaces": 6000,
+      "blocks": 870,
+      "cer": 0.0,
+      "cer_spaces": 0.0,
+      "p95_s": 0.5032,
+      "mean_s": 0.4787,
+      "preview_p95_s": 0.04
+    },
+    "scans": {
+      "n": 10,
+      "order_no": 10,
+      "date": 10,
+      "amount": 10,
+      "rows": 10,
+      "edits": 0,
+      "chars": 455,
+      "edits_spaces": 0,
+      "chars_spaces": 540,
+      "blocks": 90,
+      "cer": 0.0,
+      "cer_spaces": 0.0,
+      "p95_s": 0.4041,
+      "mean_s": 0.35441,
+      "preview_p95_s": 0.0366
+    },
+    "long": {
+      "n": 5,
+      "order_no": 900,
+      "date": 900,
+      "amount": 900,
+      "rows": 900,
+      "edits": 0,
+      "chars": 22545,
+      "edits_spaces": 0,
+      "chars_spaces": 26140,
+      "blocks": 3600,
+      "cer": 0.0,
+      "cer_spaces": 0.0,
+      "p95_s": 12.3258,
+      "mean_s": 11.32868,
+      "preview_p95_s": 0.2096
+    },
+    "mixed": {
+      "n": 5,
+      "order_no": 20,
+      "date": 20,
+      "amount": 20,
+      "rows": 20,
+      "edits": 0,
+      "chars": 631,
+      "edits_spaces": 0,
+      "chars_spaces": 738,
+      "blocks": 105,
+      "cer": 0.0,
+      "cer_spaces": 0.0,
+      "p95_s": 0.3739,
+      "mean_s": 0.34446,
+      "preview_p95_s": 0.0269
+    },
+    "parent_max_rss_mib": 290.48,
+    "children_max_rss_mib": 1306.88
+  },
+  "tables": {
+    "screens": {
+      "counts": {
+        "files": 30,
+        "expected": 180,
+        "observed": 180,
+        "exact": 180,
+        "mislocated": 0,
+        "partial": 0,
+        "aligned": 180,
+        "cells": 720
+      },
+      "failures": [],
+      "seconds": 0.1067,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "scans": {
+      "counts": {
+        "files": 10,
+        "expected": 10,
+        "observed": 10,
+        "exact": 10,
+        "mislocated": 0,
+        "partial": 0,
+        "aligned": 10,
+        "cells": 40
+      },
+      "failures": [],
+      "seconds": 0.0242,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "mixed": {
+      "counts": {
+        "files": 5,
+        "expected": 20,
+        "observed": 20,
+        "exact": 20,
+        "mislocated": 0,
+        "partial": 0,
+        "aligned": 20,
+        "cells": 80
+      },
+      "failures": [],
+      "seconds": 0.0176,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "long": {
+      "counts": {
+        "files": 5,
+        "expected": 900,
+        "observed": 900,
+        "exact": 900,
+        "mislocated": 0,
+        "partial": 0,
+        "aligned": 900,
+        "cells": 3600
+      },
+      "failures": [],
+      "seconds": 0.2624,
+      "precision": 1.0,
+      "recall": 1.0
+    }
+  },
+  "queue_log": [
+    "uploaded 0.483 s 42478136 bytes",
+    "cancel 1.03 s",
+    "29 ready 12.687 s 24 inferences",
+    "after deletion 0 bytes 0 active jobs",
+    "peak MiB 368.12",
+    "peak MiB 1166.61"
+  ]
+}

@@ -1,3 +1,4 @@
+import { hasResult, isProtected } from "../resultReducer";
 import { Icon } from "./Icon";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -12,6 +13,7 @@ import {
 import { useI18n } from "../i18n";
 import type { DocState, FieldResult, FieldType, SchemaField } from "../types";
 import type { ExtractProgress, FailedIncrementalBatch } from "../useDocuments";
+import { EvidenceDetails, explain } from "./EvidenceDetails";
 import { SummaryGrid, type ColumnExtractMode } from "./SummaryGrid";
 
 export type DataViewMode = "form" | "grid";
@@ -27,6 +29,9 @@ export interface PendingSchemaSyncBanner {
 }
 
 interface Props {
+  onPick?: (key: string) => void;
+  onUndo?: () => void;
+  onApply?: () => void;
   docs: DocState[];
   activeDoc: DocState | null;
   schema: SchemaField[];
@@ -45,19 +50,14 @@ interface Props {
   onChangeView: (mode: DataViewMode) => void;
   onToggleFilterWarnings: () => void;
   onJumpNextWarning: () => void;
-  onSelectField: (fieldKey: string, citationIndex?: number) => void;
+  onSelectField: (fieldKey: string, citationIndex?: number, original?: boolean) => void;
   onSelectDocCell: (docId: string, fieldKey?: string) => void;
   onUpdateField: (docId: string, fieldKey: string, rawText: string, type: FieldType) => void;
   onConfirmField: (docId: string, fieldKey: string) => void;
   onRestoreField: (docId: string, fieldKey: string) => void;
   onExtractDoc: (docId: string) => void;
   onExtractFields: (docId: string, fields: SchemaField[]) => void;
-  onTuneFieldAndReextract: (
-    docId: string,
-    fieldKey: string,
-    nextDesc: string,
-    nextType: FieldType,
-  ) => void;
+  onTuneFieldAndReextract: (docId: string, fieldKey: string, nextDesc: string, nextType: FieldType) => void;
   onExtractColumn: (fieldKey: string, mode: ColumnExtractMode) => void;
   onBatchSyncSchema: (scope: "all" | "current", overwriteEdited: boolean) => void;
   onDismissPendingSync: () => void;
@@ -72,6 +72,9 @@ interface Props {
 }
 
 export function DataPane({
+  onPick,
+  onUndo,
+  onApply,
   docs,
   activeDoc,
   schema,
@@ -110,7 +113,7 @@ export function DataPane({
   isGridExpanded,
   onToggleExpandGrid,
 }: Props) {
-  const { t, err } = useI18n();
+  const { t, err, lang } = useI18n();
   const citeCycleRef = useRef<Record<string, number>>({});
   const [overwriteEdited, setOverwriteEdited] = useState(false);
   const [tuningKey, setTuningKey] = useState<string | null>(null);
@@ -154,10 +157,7 @@ export function DataPane({
     onTuneFieldAndReextract(docId, fieldKey, nextDesc, nextType);
   };
 
-  const rawFieldByKey = useMemo(
-    () => new Map(rawSchema.map((f) => [f.key, f])),
-    [rawSchema],
-  );
+  const rawFieldByKey = useMemo(() => new Map(rawSchema.map((f) => [f.key, f])), [rawSchema]);
 
   const warnCount = activeDoc ? countNeedsReview(activeDoc) : 0;
   const activeField: FieldResult | undefined =
@@ -176,24 +176,23 @@ export function DataPane({
     !activeDoc.doc_id.startsWith("local_") &&
     activeDoc.status !== "parsing";
 
-  const hasExtractedFields = activeDoc !== null && Object.keys(activeDoc.fields).length > 0;
+  const hasExtractedFields = activeDoc !== null && hasResult(activeDoc);
   const syncableFields =
     activeDoc && hasExtractedFields && canReextract && activeDoc.status !== "extracting"
       ? schema.filter((col) => {
           const existing = activeDoc.fields[col.key];
-          if (!existing) return true;
-          return isFieldStale(existing, rawFieldByKey.get(col.key)) && !existing.edited;
+          if (!existing || existing.state === "pending") return true;
+          return isFieldStale(existing, rawFieldByKey.get(col.key)) && !isProtected(existing);
         })
       : [];
   const hasStaleSyncable =
     activeDoc !== null &&
-    syncableFields.some((col) => col.key in activeDoc.fields);
-  const pendingSyncFields = syncableFields.filter(
-    (col) => !extractingFieldKeys.includes(col.key),
-  );
+    syncableFields.some(
+      (col) => col.key in activeDoc.fields && activeDoc.fields[col.key]?.state !== "pending",
+    );
+  const pendingSyncFields = syncableFields.filter((col) => !extractingFieldKeys.includes(col.key));
   const isExtractingSyncFields =
-    syncableFields.length > 0 &&
-    syncableFields.some((col) => extractingFieldKeys.includes(col.key));
+    syncableFields.length > 0 && syncableFields.some((col) => extractingFieldKeys.includes(col.key));
 
   const handleCitationClick = (fieldKey: string, f: FieldResult) => {
     if (f.citations.length === 0) {
@@ -227,23 +226,30 @@ export function DataPane({
         </div>
 
         <div className="pane-header-actions">
+          {onApply && (
+            <button className="btn btn-sm" onClick={onApply}>
+              {lang === "zh" ? "应用到其他文档" : "Apply to others"}
+            </button>
+          )}
+          {onUndo && (
+            <button className="btn btn-sm" onClick={onUndo}>
+              {lang === "zh" ? "撤销" : "Undo"}
+            </button>
+          )}
           {activeDoc && renderDocStatusPill(activeDoc, warnCount, t)}
           {activeDoc?.status === "extracting" ? (
             <button className="btn btn-sm btn-cancel" onClick={onCancelExtract}>
               {t("side.extractCancel")}
             </button>
           ) : (
-            canReextract && (activeDoc.status !== "parsed" || hasExtractedFields || viewMode === "grid") && (
+            canReextract &&
+            (activeDoc.status !== "parsed" || hasExtractedFields || viewMode === "grid") && (
               <>
                 {syncableFields.length > 0 && (
                   <button
                     className="btn btn-sm btn-primary"
                     disabled={isExtractingSyncFields && pendingSyncFields.length === 0}
-                    title={
-                      hasStaleSyncable
-                        ? t("data.extractUpdates.title")
-                        : t("data.extractMissing.title")
-                    }
+                    title={hasStaleSyncable ? t("data.extractUpdates.title") : t("data.extractMissing.title")}
                     onClick={() => onExtractFields(activeDoc.doc_id, pendingSyncFields)}
                   >
                     {isExtractingSyncFields && pendingSyncFields.length === 0 ? (
@@ -260,7 +266,13 @@ export function DataPane({
                 <button
                   className="btn btn-sm reextract-trigger"
                   aria-label={t("data.reextract")}
-                  title={t("data.reextract.title")}
+                  title={
+                    activeDoc.template_snapshot?.default_method === "fixed"
+                      ? lang === "zh"
+                        ? "按取值位置在本地重新提取"
+                        : "Re-extract locally by position"
+                      : t("data.reextract.title")
+                  }
                   onClick={() => onExtractDoc(activeDoc.doc_id)}
                 >
                   <Icon name="refresh" /> <span>{t("data.reextract")}</span>
@@ -277,9 +289,7 @@ export function DataPane({
             <span className="extract-progress-text">
               <span className="spinner" aria-hidden />
               {t(
-                extractProgress.mode === "incremental"
-                  ? "side.incrementalProgress"
-                  : "side.extractProgress",
+                extractProgress.mode === "incremental" ? "side.incrementalProgress" : "side.extractProgress",
                 { done: extractProgress.done, total: extractProgress.total },
               )}
             </span>
@@ -367,11 +377,7 @@ export function DataPane({
                   {t("sync.banner.currentBtn")}
                 </button>
               )}
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={onDismissPendingSync}
-              >
+              <button type="button" className="btn btn-sm" onClick={onDismissPendingSync}>
                 {t("sync.banner.dismissBtn")}
               </button>
             </div>
@@ -397,18 +403,10 @@ export function DataPane({
             </span>
           </div>
           <div className="sync-banner-actions">
-            <button
-              type="button"
-              className="btn btn-sm btn-primary"
-              onClick={onRetryFailedIncremental}
-            >
+            <button type="button" className="btn btn-sm btn-primary" onClick={onRetryFailedIncremental}>
               {t("sync.fail.retryBtn", { n: failedIncremental.tasks.length })}
             </button>
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={onDismissFailedIncremental}
-            >
+            <button type="button" className="btn btn-sm" onClick={onDismissFailedIncremental}>
               {t("sync.fail.dismissBtn")}
             </button>
           </div>
@@ -419,39 +417,45 @@ export function DataPane({
         <>
           {activeDoc?.status === "parsed" && !hasExtractedFields ? (
             <div className="sub-bar">
-              <span>{t("data.empty.parsed", { pages: activeDoc.page_count, blocks: activeDoc.blocks.length })}</span>
+              <span>
+                {t("data.empty.parsed", { pages: activeDoc.page_count, blocks: activeDoc.blocks.length })}
+              </span>
               <button className="btn btn-sm btn-ghost" onClick={onJumpNextWarning}>
                 <Icon name="next" /> {t("data.nextReview")}
               </button>
-              <button className="btn btn-primary" disabled={!canExtract} onClick={() => onExtractDoc(activeDoc.doc_id)}>
+              <button
+                className="btn btn-primary"
+                disabled={!canExtract}
+                onClick={() => onExtractDoc(activeDoc.doc_id)}
+              >
                 <Icon name="extract" /> {t("data.startExtract")}
               </button>
             </div>
-          ) : activeDoc && <div className="sub-bar">
-            <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-              <button
-                className={`btn btn-sm btn-toggle${filterWarningsOnly ? " active" : ""}`}
-                aria-pressed={filterWarningsOnly}
-                disabled={!activeDoc}
-                onClick={onToggleFilterWarnings}
-              >
-                <Icon name="filter" size={14} /> {t("data.filterReview", { n: warnCount })}
-              </button>
-              <button
-                className="btn btn-sm"
-                disabled={docs.length === 0}
-                onClick={onJumpNextWarning}
-              >
-                <Icon name="next" /> {t("data.nextReview")}
-              </button>
-            </div>
-            <span className="sub-bar-hint keyboard-hint">{t("data.shortcutHint")}</span>
-          </div>}
+          ) : (
+            activeDoc && (
+              <div className="sub-bar">
+                <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                  <button
+                    className={`btn btn-sm btn-toggle${filterWarningsOnly ? " active" : ""}`}
+                    aria-pressed={filterWarningsOnly}
+                    disabled={!activeDoc}
+                    onClick={onToggleFilterWarnings}
+                  >
+                    <Icon name="filter" size={14} /> {t("data.filterReview", { n: warnCount })}
+                  </button>
+                  <button className="btn btn-sm" disabled={docs.length === 0} onClick={onJumpNextWarning}>
+                    <Icon name="next" /> {t("data.nextReview")}
+                  </button>
+                </div>
+                <span className="sub-bar-hint keyboard-hint">{t("data.shortcutHint")}</span>
+              </div>
+            )
+          )}
 
           <div className="data-body">
             {schema.length === 0 ? (
               <div className="data-empty">{t("data.empty.noSchema")}</div>
-            ) : !activeDoc || (activeDoc.status === "parsed" && !hasExtractedFields) ? (
+            ) : !activeDoc || (!onPick && activeDoc.status === "parsed" && !hasExtractedFields) ? (
               <SchemaPreview schema={schema} templateName={templateName} onOpenSchema={onOpenSchema} />
             ) : activeDoc.status === "parsing" ? (
               <div className="data-empty">
@@ -483,7 +487,8 @@ export function DataPane({
                 ) : (
                   <div className="field-list">
                     {visibleFields.map((col) => {
-                      const isMissing = !(col.key in activeDoc.fields);
+                      const isMissing =
+                        !(col.key in activeDoc.fields) || activeDoc.fields[col.key]?.state === "pending";
                       const isFieldExtracting = extractingFieldKeys.includes(col.key);
                       const f = activeDoc.fields[col.key] ?? emptyFieldResult();
                       const isStale = !isMissing && isFieldStale(f, rawFieldByKey.get(col.key));
@@ -533,10 +538,7 @@ export function DataPane({
                                 !isMissing && <span className="cite-chip none">{t("data.cite.none")}</span>
                               )}
                               {isStale && !isFieldExtracting && (
-                                <span
-                                  className="pill pill-stale"
-                                  title={t("data.field.staleTitle")}
-                                >
+                                <span className="pill pill-stale" title={t("data.field.staleTitle")}>
                                   {t("data.field.stale")}
                                 </span>
                               )}
@@ -592,6 +594,45 @@ export function DataPane({
                             onCommit={(raw) => onUpdateField(activeDoc.doc_id, col.key, raw, col.type)}
                           />
 
+                          {isActive && (onPick || !!f.original_citations?.length) && (
+                            <div className="source-actions">
+                              {onPick && (
+                                <button
+                                  className="inline-action"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onPick(col.key);
+                                  }}
+                                >
+                                  <Icon name="select" size={14} />
+                                  {lang === "zh" ? "从原文取值" : "Fill from source"}
+                                </button>
+                              )}
+                              {(f.edited || f.source_edited) && !!f.original_citations?.length && (
+                                <button
+                                  className="inline-action"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onSelectField(col.key, 0, true);
+                                  }}
+                                >
+                                  {lang === "zh" ? "原提取依据" : "Original source"} · P
+                                  {f.original_citations[0].page}
+                                </button>
+                              )}
+                              {f.issues?.includes("SOURCE_CHANGED") && (
+                                <span>
+                                  {lang === "zh"
+                                    ? "原文已变化，请重新取值。"
+                                    : "Source changed. Select again."}
+                                </span>
+                              )}
+                            </div>
+                          )}
+
+                          {isActive && !isMissing && f.origin && (
+                            <EvidenceDetails cell={f} onSource={(i) => onSelectField(col.key, i)} />
+                          )}
                           {isTuning && (
                             <div
                               id={`tune-panel-${col.key}`}
@@ -663,17 +704,23 @@ export function DataPane({
                             </div>
                           )}
 
-                          {(needsReview || f.edited) && (
+                          {(needsReview || f.edited || f.source_edited) && (
                             <div className="field-meta-row">
                               {needsReview ? (
                                 <>
                                   <span className="field-warn-text">
-                                    {f.warning || t("data.field.needsReviewPct", { pct: Math.round(f.confidence * 100) })}
+                                    {f.warning ||
+                                      f.issues?.map((code) => explain(code, lang === "zh")).join(" · ") ||
+                                      t("data.field.needsReviewPct", { pct: Math.round(f.confidence * 100) })}
                                   </span>
                                   <button
                                     type="button"
                                     className="inline-action ok"
-                                    disabled={isFieldExtracting}
+                                    disabled={
+                                      isFieldExtracting ||
+                                      (!!f.state &&
+                                        ["blocked", "unreadable", "failed", "pending"].includes(f.state))
+                                    }
                                     onClick={(e) => {
                                       e.stopPropagation();
                                       onConfirmField(activeDoc.doc_id, col.key);
@@ -705,7 +752,7 @@ export function DataPane({
                             </div>
                           )}
 
-                          {needsReview && f.edited && (
+                          {needsReview && (f.edited || f.source_edited) && (
                             <div className="field-meta-row">
                               <span className="field-audit-text">
                                 {t("data.field.aiOrig", {
@@ -765,35 +812,44 @@ export function DataPane({
         </>
       )}
 
-      {activeDoc && <div className="data-footer">
-        <div className="cite-status" title={activeField?.citations.map((c) => formatBBox(c.bbox)).join(" · ")}>
-          {activeField && activeField.citations.length > 0
-            ? t("data.cite.footer", {
-                pages: activeCiteSummary.pages,
-                blocks: activeCiteSummary.blocks,
-                coords: formatBBox(activeField.citations[0].bbox),
-              })
-            : t("data.cite.footerNone")}
-        </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
-          <button className="btn btn-sm" disabled={!activeDoc} onClick={onToggleVerified}>
-            {activeDoc?.verified ? t("data.verify.unmark") : t("data.verify.mark")}
-          </button>
-          <button
-            className="btn btn-primary"
-            disabled={!activeDoc}
-            title={t("data.verify.nextTitle")}
-            onClick={onApproveAndNext}
+      {activeDoc && (
+        <div className="data-footer">
+          <div
+            className="cite-status"
+            title={activeField?.citations.map((c) => formatBBox(c.bbox)).join(" · ")}
           >
-            <Icon name="check" /> {t("data.verify.next")} <kbd>⌘↵</kbd>
-          </button>
+            {activeField && activeField.citations.length > 0
+              ? t("data.cite.footer", {
+                  pages: activeCiteSummary.pages,
+                  blocks: activeCiteSummary.blocks,
+                  coords: formatBBox(activeField.citations[0].bbox),
+                })
+              : t("data.cite.footerNone")}
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+            <button className="btn btn-sm" disabled={!activeDoc} onClick={onToggleVerified}>
+              {activeDoc?.verified ? t("data.verify.unmark") : t("data.verify.mark")}
+            </button>
+            <button
+              className="btn btn-primary"
+              disabled={!activeDoc}
+              title={t("data.verify.nextTitle")}
+              onClick={onApproveAndNext}
+            >
+              <Icon name="check" /> {t("data.verify.next")} <kbd>⌘↵</kbd>
+            </button>
+          </div>
         </div>
-      </div>}
+      )}
     </section>
   );
 }
 
-function SchemaPreview({ schema, templateName, onOpenSchema }: Pick<Props, "schema" | "templateName" | "onOpenSchema">) {
+function SchemaPreview({
+  schema,
+  templateName,
+  onOpenSchema,
+}: Pick<Props, "schema" | "templateName" | "onOpenSchema">) {
   const { t } = useI18n();
   return (
     <div className="schema-preview">
@@ -807,12 +863,17 @@ function SchemaPreview({ schema, templateName, onOpenSchema }: Pick<Props, "sche
         {schema.map((field, index) => (
           <li key={field.key}>
             <span className="preview-index">{String(index + 1).padStart(2, "0")}</span>
-            <div><strong>{field.label}</strong>{field.desc && <p>{field.desc}</p>}</div>
+            <div>
+              <strong>{field.label}</strong>
+              {field.desc && <p>{field.desc}</p>}
+            </div>
             <span className="field-type">{field.type}</span>
           </li>
         ))}
       </ol>
-      <p className="preview-hint"><Icon name="info" /> {t("data.preview.hint")}</p>
+      <p className="preview-hint">
+        <Icon name="info" /> {t("data.preview.hint")}
+      </p>
     </div>
   );
 }
@@ -820,12 +881,14 @@ function SchemaPreview({ schema, templateName, onOpenSchema }: Pick<Props, "sche
 function renderDocStatusPill(doc: DocState, warnCount: number, t: ReturnType<typeof useI18n>["t"]) {
   if (doc.verified) return <span className="pill pill-ok">{t("data.status.verified")}</span>;
   if (doc.status === "parsing") return <span className="pill pill-info">{t("data.status.parsing")}</span>;
-  if (doc.status === "extracting") return <span className="pill pill-info">{t("data.status.extracting")}</span>;
+  if (doc.status === "extracting")
+    return <span className="pill pill-info">{t("data.status.extracting")}</span>;
   if (doc.status === "error") return <span className="pill pill-danger">{t("data.status.error")}</span>;
-  if (doc.status === "parsed" && Object.keys(doc.fields).length === 0) {
+  if (doc.status === "parsed" && !hasResult(doc)) {
     return <span className="pill pill-muted">{t("data.status.notExtracted")}</span>;
   }
-  if (warnCount > 0) return <span className="pill pill-warn">{t("data.status.needsReview", { n: warnCount })}</span>;
+  if (warnCount > 0)
+    return <span className="pill pill-warn">{t("data.status.needsReview", { n: warnCount })}</span>;
   return <span className="pill pill-info">{t("data.status.ready")}</span>;
 }
 
@@ -844,9 +907,19 @@ function renderConfBadge(
     );
   }
   if (isMissing) return <span className="pill pill-info">{t("data.field.notExtracted")}</span>;
+  if (f.model_confidence === null && !f.not_found)
+    return needsReview ? (
+      <span className="pill pill-warn">{t("data.filterReview", { n: 1 })}</span>
+    ) : f.edited ? (
+      <span className="pill pill-ok">{t("data.field.edited")}</span>
+    ) : null;
   if (f.not_found && !f.edited) return <span className="pill pill-muted">{t("data.field.notFound")}</span>;
   if (needsReview) {
-    return <span className="pill pill-warn">{t("data.field.needsReviewPct", { pct: Math.round(f.confidence * 100) })}</span>;
+    return (
+      <span className="pill pill-warn">
+        {t("data.field.needsReviewPct", { pct: Math.round(f.confidence * 100) })}
+      </span>
+    );
   }
   if (f.edited) return <span className="pill pill-ok">{t("data.field.edited")}</span>;
   return <span className="pill pill-ok">{Math.round(f.confidence * 100)}%</span>;
@@ -865,7 +938,17 @@ interface FieldInputProps {
 }
 
 /** 保留聚焦期间的输入草稿，避免 Number 尾点或 List 分隔符（`; `）被即时格式化吞掉。 */
-function FieldInput({ className, type, value, placeholder, ariaLabel, disabled, onFocus, onClick, onCommit }: FieldInputProps) {
+function FieldInput({
+  className,
+  type,
+  value,
+  placeholder,
+  ariaLabel,
+  disabled,
+  onFocus,
+  onClick,
+  onCommit,
+}: FieldInputProps) {
   const formatted = formatFieldValue(value);
   const [draft, setDraft] = useState(formatted);
   const focusedRef = useRef(false);
@@ -891,13 +974,21 @@ function FieldInput({ className, type, value, placeholder, ariaLabel, disabled, 
         focusedRef.current = true;
         onFocus();
       }}
-      onChange={(e) => {
-        const next = e.target.value;
-        setDraft(next);
-        onCommit(next);
+      onChange={(e) => setDraft(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.nativeEvent.isComposing) return;
+        if (e.key === "Escape") {
+          e.preventDefault();
+          setDraft(formatted);
+        }
+        if (e.key === "Enter") {
+          e.preventDefault();
+          e.currentTarget.blur();
+        }
       }}
       onBlur={() => {
         focusedRef.current = false;
+        if (draft !== formatted) onCommit(draft);
         setDraft(formatted);
       }}
     />
